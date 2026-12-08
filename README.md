@@ -1,4 +1,10 @@
+<p align="center">
+  <img src="assets/brand/banner.png" alt="Voice Weave: Conversations. Commitments. Action." width="720">
+</p>
+
 # Voice Weave
+
+**Conversations. Commitments. Action.**
 
 *Turn conversations into commitments.*
 
@@ -60,6 +66,23 @@ and local summaries, the commitments inbox. Not yet verified on a real multi-per
 call: the live committed transcript, speaker separation, and the full automatic flow
 end to end.
 
+## Brand
+
+<p align="center">
+  <img src="assets/brand/brand-board.png" alt="Voice Weave brand identity board" width="640">
+</p>
+
+| File | Use |
+|---|---|
+| `assets/brand/banner.png` | README and social banner: logo, name and tagline |
+| `assets/brand/brand-board.png` | Logo lockup with the icon variants (light, dark, gradient, mono) |
+| `assets/brand/mark.png`, `mark-flat.svg` | The ribbon mark alone, transparent background; the SVG is a flat vector |
+| `assets/brand/icon-dark-1024.png` | The app icon: mark on a dark navy tile |
+| `assets/brand/icon-mark-1024.png` | The mark at icon size on a transparent background |
+
+The app icon set in `macos/Runner/Assets.xcassets/AppIcon.appiconset/` is generated
+from `icon-dark-1024.png` at 16, 32, 64, 128, 256, 512 and 1024 px.
+
 ## Naming
 
 The product is **Voice Weave**: two words, both capitalized, no hyphen and no
@@ -70,7 +93,7 @@ domain availability are not checked.
 | Where | Name | Why |
 |---|---|---|
 | Brand, window title, menus, notifications | `Voice Weave` | Shown to people |
-| Tagline | Turn conversations into commitments. | |
+| Tagline | Conversations. Commitments. Action. | Short form. Long form: Turn conversations into commitments. |
 | App bundle and executable | `Voice Weave.app` | `PRODUCT_NAME` in `macos/Runner/Configs/AppInfo.xcconfig` |
 | GitHub repository and folder | `voice-weave` | Repos cannot contain spaces; hyphen marks the word break |
 | Dart package, Rust crate | `voiceweave` | Both require lowercase identifiers; renaming would touch every import |
