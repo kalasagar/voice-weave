@@ -77,11 +77,12 @@ end to end.
 | `assets/brand/banner.png` | README and social banner: logo, name and tagline |
 | `assets/brand/brand-board.png` | Logo lockup with the icon variants (light, dark, gradient, mono) |
 | `assets/brand/mark.png`, `mark-flat.svg` | The ribbon mark alone, transparent background; the SVG is a flat vector |
-| `assets/brand/icon-dark-1024.png` | The app icon: mark on a dark navy tile |
+| `assets/brand/icon-white-1024.png` | The app icon: mark on a white tile |
+| `assets/brand/icon-dark-1024.png` | Alternate icon: mark on a dark navy tile |
 | `assets/brand/icon-mark-1024.png` | The mark at icon size on a transparent background |
 
 The app icon set in `macos/Runner/Assets.xcassets/AppIcon.appiconset/` is generated
-from `icon-dark-1024.png` at 16, 32, 64, 128, 256, 512 and 1024 px.
+from `icon-white-1024.png` at 16, 32, 64, 128, 256, 512 and 1024 px.
 
 ## Naming
 
