@@ -58,6 +58,28 @@ and local summaries, the commitments inbox. Not yet verified on a real multi-per
 call: the live committed transcript, speaker separation, and the full automatic flow
 end to end.
 
+## Naming
+
+The product is **VoiceWeave**: one word, capital V and W, never "Voice Weave" or
+"voiceweave" in anything a person reads. Machine identifiers must be lowercase or
+dotted, so they differ on purpose.
+
+| Where | Name | Why |
+|---|---|---|
+| App, window title, menu, notifications | `VoiceWeave` | Brand, shown to people |
+| App bundle and executable | `VoiceWeave.app` | `PRODUCT_NAME` in `macos/Runner/Configs/AppInfo.xcconfig` |
+| GitHub repository and folder | `voiceweave` | One word, so no hyphen needed |
+| Dart package, Rust crate | `voiceweave` | Both require lowercase |
+| Bundle ID | `com.voiceweave.voiceweave` | Reverse-DNS; keep stable, it keys Keychain, permissions and the data folder |
+| Speech worker | `com.voiceweave.voiceweave.SpeechWorker` | Child of the app ID |
+| Platform channels | `voiceweave/<area>` | e.g. `voiceweave/calendar`, `voiceweave/meetingdetect` |
+| User data | `~/Library/Application Support/com.voiceweave.voiceweave/` | Derived from the bundle ID |
+| Models | `~/Library/Application Support/VoiceWeave/models/<model-name>/` | Folder name must equal the model ID |
+| UI concept | `Stack` (`lib/ui_stack/`) | The commitments inbox layout |
+
+If the brand ever becomes two words, change the repo to `voice-weave` and leave the
+bundle ID alone.
+
 ## Layout
 
 - `lib/core_app/`: services the UI binds to (no widgets)

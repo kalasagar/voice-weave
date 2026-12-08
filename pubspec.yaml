@@ -1,5 +1,5 @@
 name: voiceweave
-description: "A new Flutter project."
+description: "VoiceWeave: a local-first dictation and meeting assistant for macOS."
 publish_to: 'none'
 version: 0.1.0+1
 
