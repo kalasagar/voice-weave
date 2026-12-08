@@ -38,7 +38,7 @@ class MeetingSourceInfo {
   final int pid;
   final String? bundleId;
 
-  /// Everything the Mac plays except VoiceWeave (native maps pid 0).
+  /// Everything the Mac plays except Voice Weave (native maps pid 0).
   static const systemAudio = MeetingSourceInfo(name: 'System audio', pid: 0);
 }
 

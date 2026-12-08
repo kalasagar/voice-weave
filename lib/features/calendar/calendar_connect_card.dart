@@ -77,7 +77,7 @@ class _CalendarConnectCardState extends State<CalendarConnectCard> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'VoiceWeave only reads calendar events for meeting preparation. '
+            'Voice Weave only reads calendar events for meeting preparation. '
             'It never creates, changes or deletes anything on your '
             'calendar. macOS describes this permission as full access '
             '(read and write) because it has no read-only grant.',
@@ -138,10 +138,10 @@ class _CalendarConnectCardState extends State<CalendarConnectCard> {
       switch (authorization) {
         EventKitAuthorization.denied =>
           'Open System Settings > Privacy & Security > Calendars and allow '
-              'VoiceWeave to fix this.',
+              'Voice Weave to fix this.',
         EventKitAuthorization.restricted =>
           'This device restricts calendar access (for example, by '
-              'management policy or parental controls); VoiceWeave cannot '
+              'management policy or parental controls); Voice Weave cannot '
               'request it here.',
         _ => null,
       };

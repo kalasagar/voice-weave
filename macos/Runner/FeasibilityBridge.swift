@@ -209,7 +209,7 @@ final class FeasibilityBridge: NSObject {
       let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
       item.button?.title = "VW"
       let menu = NSMenu()
-      menu.addItem(NSMenuItem(title: "VoiceWeave (feasibility build)", action: nil, keyEquivalent: ""))
+      menu.addItem(NSMenuItem(title: "Voice Weave (feasibility build)", action: nil, keyEquivalent: ""))
       item.menu = menu
       statusItem = item
     }

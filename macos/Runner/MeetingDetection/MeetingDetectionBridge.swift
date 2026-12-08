@@ -437,9 +437,9 @@ final class MenuBarBridge: NSObject {
     let menu = NSMenu()
     let toggle = NSMenuItem(title: "Record meeting", action: #selector(toggleRecording), keyEquivalent: "")
     toggle.target = self
-    let open = NSMenuItem(title: "Open VoiceWeave", action: #selector(openApp), keyEquivalent: "")
+    let open = NSMenuItem(title: "Open Voice Weave", action: #selector(openApp), keyEquivalent: "")
     open.target = self
-    let quit = NSMenuItem(title: "Quit VoiceWeave", action: #selector(quitApp), keyEquivalent: "q")
+    let quit = NSMenuItem(title: "Quit Voice Weave", action: #selector(quitApp), keyEquivalent: "q")
     quit.target = self
     menu.addItem(toggle)
     menu.addItem(open)
@@ -514,7 +514,7 @@ final class MenuBarBridge: NSObject {
   private func refresh() {
     statusItem?.button?.image = NSImage(
       systemSymbolName: recording ? "record.circle.fill" : "waveform",
-      accessibilityDescription: "VoiceWeave"
+      accessibilityDescription: "Voice Weave"
     )
     toggleItem?.title = recording ? "Stop recording" : "Record meeting"
     guard let panel, let floaterView else { return }
@@ -554,7 +554,7 @@ final class MenuBarBridge: NSObject {
   }
 
   /// Puts [text] on the clipboard and presses Command-V in the app that has
-  /// focus, so dictation lands at the cursor with no trip back to VoiceWeave.
+  /// focus, so dictation lands at the cursor with no trip back to Voice Weave.
   /// Returns false when Accessibility is missing; the text is still on the
   /// clipboard then.
   private func paste(_ text: String) -> Bool {

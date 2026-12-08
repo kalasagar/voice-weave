@@ -16,7 +16,7 @@ class AppDelegate: FlutterAppDelegate {
       (mainFlutterWindow?.contentViewController as? FlutterViewController)
       ?? NSApp.windows.compactMap { $0.contentViewController as? FlutterViewController }.first
     guard let controller else {
-      NSLog("VoiceWeave: no Flutter view controller at launch; native bridges are not registered.")
+      NSLog("Voice Weave: no Flutter view controller at launch; native bridges are not registered.")
       return
     }
     feasibilityBridge.register(with: controller.engine.binaryMessenger)
@@ -49,7 +49,7 @@ class AppDelegate: FlutterAppDelegate {
       alert.messageText = "Meeting capture is not finished"
       alert.informativeText = "Finish or recover the meeting capture before quitting."
     }
-    alert.addButton(withTitle: "Keep VoiceWeave Open")
+    alert.addButton(withTitle: "Keep Voice Weave Open")
     alert.runModal()
     mainFlutterWindow?.makeKeyAndOrderFront(nil)
     return .terminateCancel

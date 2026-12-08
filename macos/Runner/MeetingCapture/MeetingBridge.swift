@@ -204,7 +204,7 @@ final class MeetingBridge: NSObject {
         encoding: micEncoding, sampleRateHz: micRate, channels: micChannels, interleaved: micInterleaved
       )
     }
-    // pid 0 means "system audio": represented by VoiceWeave's own process.
+    // pid 0 means "system audio": represented by Voice Weave's own process.
     let sourcePID = pidValue == 0 ? ProcessInfo.processInfo.processIdentifier : pid_t(pidValue)
     guard pidValue >= 0, pidValue <= Int(Int32.max),
           let app = NSRunningApplication(processIdentifier: sourcePID), !app.isTerminated else {
@@ -462,7 +462,7 @@ final class MeetingBridge: NSObject {
       return false
     }
     button.title = "MEETING REC"
-    button.setAccessibilityLabel("VoiceWeave recording a meeting")
+    button.setAccessibilityLabel("Voice Weave recording a meeting")
     let menu = NSMenu()
     let stop = NSMenuItem(title: "Stop meeting capture", action: #selector(stopFromIndicator), keyEquivalent: "")
     stop.target = self
@@ -475,7 +475,7 @@ final class MeetingBridge: NSObject {
   private func showStoppingIndicator() {
     guard let item = recordingIndicator else { return }
     item.button?.title = "STOPPING"
-    item.button?.setAccessibilityLabel("VoiceWeave stopping meeting capture")
+    item.button?.setAccessibilityLabel("Voice Weave stopping meeting capture")
     if let action = item.menu?.items.first {
       action.title = "Stopping meeting capture..."
       action.action = nil

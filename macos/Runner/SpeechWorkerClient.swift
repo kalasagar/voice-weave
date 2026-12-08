@@ -23,7 +23,7 @@ enum SpeechWorkerFailure: Error, LocalizedError {
     case .timedOut:
       return "Transcription timed out; the worker may take time to stop."
     case .stopUnconfirmed:
-      return "The previous inference did not confirm shutdown. Keep VoiceWeave open."
+      return "The previous inference did not confirm shutdown. Keep Voice Weave open."
     case .rejected(let message):
       return message
     }

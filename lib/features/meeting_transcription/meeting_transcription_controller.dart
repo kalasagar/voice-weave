@@ -299,7 +299,7 @@ class MeetingTranscriptionController extends ChangeNotifier {
                 assets: progress,
                 message:
                     'The local speech worker did not confirm shutdown. Keep '
-                    'VoiceWeave open; transcription cannot safely retry yet.',
+                    'Voice Weave open; transcription cannot safely retry yet.',
               ),
             );
             return;

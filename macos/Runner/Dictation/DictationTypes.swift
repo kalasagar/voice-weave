@@ -46,9 +46,9 @@ extension DictationError: LocalizedError {
     case .shortcutInvalid: return "The shortcut needs at least one modifier key."
     case .shortcutUnavailable(let status): return "The shortcut could not be registered (status \(status))."
     case .shortcutCleanupUnconfirmed(let status):
-      return "Shortcut removal was not confirmed (status \(status)). Retry removal or quit VoiceWeave before changing it."
+      return "Shortcut removal was not confirmed (status \(status)). Retry removal or quit Voice Weave before changing it."
     case .shortcutRestoreFailed:
-      return "The new shortcut failed and the previous one could not be restored. Retry removal or quit VoiceWeave, then choose another."
+      return "The new shortcut failed and the previous one could not be restored. Retry removal or quit Voice Weave, then choose another."
     case .accessibilityPermissionMissing: return "Accessibility access is required to insert text."
     case .targetUnavailable: return "No verifiable focused text target is available."
     case .targetSecure: return "The focused field is secure; insertion was refused."

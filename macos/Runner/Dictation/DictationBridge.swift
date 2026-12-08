@@ -422,7 +422,7 @@ final class DictationBridge: NSObject {
       return false
     }
     button.title = "REC"
-    button.setAccessibilityLabel("VoiceWeave recording")
+    button.setAccessibilityLabel("Voice Weave recording")
     let menu = NSMenu()
     let stop = NSMenuItem(title: "Stop recording", action: #selector(stopFromIndicator), keyEquivalent: "")
     stop.target = self
@@ -436,7 +436,7 @@ final class DictationBridge: NSObject {
     guard let item = recordingIndicator else { return }
     item.button?.title = recoveryNeeded ? "RECOVERY" : "SAVING"
     item.button?.setAccessibilityLabel(
-      recoveryNeeded ? "VoiceWeave audio needs recovery" : "VoiceWeave saving audio"
+      recoveryNeeded ? "Voice Weave audio needs recovery" : "Voice Weave saving audio"
     )
     if let action = item.menu?.items.first {
       action.title = recoveryNeeded ? "Recover audio" : "Saving audio..."
@@ -448,7 +448,7 @@ final class DictationBridge: NSObject {
   private func showStoppingIndicator() {
     guard let item = recordingIndicator else { return }
     item.button?.title = "STOPPING"
-    item.button?.setAccessibilityLabel("VoiceWeave stopping recording")
+    item.button?.setAccessibilityLabel("Voice Weave stopping recording")
     if let action = item.menu?.items.first {
       action.title = "Stopping recording..."
       action.action = nil

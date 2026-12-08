@@ -28,13 +28,13 @@ final class MeetingProcessTapBackend: MeetingAudioBackend {
     description.uuid = UUID()
     description.muteBehavior = .unmuted
     description.isPrivate = true
-    description.name = "VoiceWeave \(source.displayName)"
+    description.name = "Voice Weave \(source.displayName)"
 
     var newTap = AudioObjectID(kAudioObjectUnknown)
     var status = AudioHardwareCreateProcessTap(description, &newTap)
     guard status == noErr else {
       throw MeetingCaptureError.permissionDenied(
-        "The system refused the audio tap (status \(status)). Allow System Audio Recording for VoiceWeave in System Settings > Privacy & Security."
+        "The system refused the audio tap (status \(status)). Allow System Audio Recording for Voice Weave in System Settings > Privacy & Security."
       )
     }
     tapID = newTap
@@ -46,7 +46,7 @@ final class MeetingProcessTapBackend: MeetingAudioBackend {
 
     // The tap list alone scopes capture; the output device is only a clock reference.
     var aggregate: [String: Any] = [
-      kAudioAggregateDeviceNameKey: "VoiceWeave Tap",
+      kAudioAggregateDeviceNameKey: "Voice Weave Tap",
       kAudioAggregateDeviceUIDKey: UUID().uuidString,
       kAudioAggregateDeviceIsPrivateKey: true,
       kAudioAggregateDeviceTapAutoStartKey: true,
@@ -198,8 +198,8 @@ final class MeetingProcessTapBackend: MeetingAudioBackend {
     return status == noErr && object != kAudioObjectUnknown ? object : nil
   }
 
-  /// The tap for `pid`. VoiceWeave's own pid stands for "system audio": a global
-  /// stereo mix of everything the Mac plays, minus VoiceWeave itself. Any other pid
+  /// The tap for `pid`. Voice Weave's own pid stands for "system audio": a global
+  /// stereo mix of everything the Mac plays, minus Voice Weave itself. Any other pid
   /// taps that app and its helper processes.
   private static func tapDescription(forPID pid: pid_t, displayName: String) throws -> CATapDescription {
     let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -236,12 +236,12 @@ final class MeetingProcessTapBackend: MeetingAudioBackend {
     description.uuid = UUID()
     description.muteBehavior = .unmuted
     description.isPrivate = true
-    description.name = "VoiceWeave format probe"
+    description.name = "Voice Weave format probe"
     var tap = AudioObjectID(kAudioObjectUnknown)
     let status = AudioHardwareCreateProcessTap(description, &tap)
     guard status == noErr else {
       throw MeetingCaptureError.permissionDenied(
-        "The system refused the audio tap (status \(status)). Allow System Audio Recording for VoiceWeave in System Settings > Privacy & Security."
+        "The system refused the audio tap (status \(status)). Allow System Audio Recording for Voice Weave in System Settings > Privacy & Security."
       )
     }
     defer { _ = AudioHardwareDestroyProcessTap(tap) }

@@ -457,7 +457,7 @@ class SettingsPanel extends StatelessWidget {
               OutlinedButton(
                 onPressed: () => showLicensePage(
                   context: context,
-                  applicationName: 'VoiceWeave',
+                  applicationName: 'Voice Weave',
                 ),
                 child: const Text('Open-source and model licenses'),
               ),

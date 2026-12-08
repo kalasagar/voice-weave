@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>VoiceWeave</string>
+	<string>Voice Weave</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconFile</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>VoiceWeave</string>
+	<string>Voice Weave</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -31,14 +31,14 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>VoiceWeave uses the microphone for on-device voice features.</string>
+	<string>Voice Weave uses the microphone for on-device voice features.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>VoiceWeave captures audio from the app you select when you start a meeting recording.</string>
+	<string>Voice Weave captures audio from the app you select when you start a meeting recording.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>VoiceWeave reads selected calendar events and agendas for meeting preparation. macOS grants full read and write access, but VoiceWeave only reads.</string>
+	<string>Voice Weave reads selected calendar events and agendas for meeting preparation. macOS grants full read and write access, but Voice Weave only reads.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>VoiceWeave uses on-device speech recognition to check local speech support.</string>
+	<string>Voice Weave uses on-device speech recognition to check local speech support.</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>VoiceWeave uses screen recording permission for an optional system-audio check. This permission can expose your screen.</string>
+	<string>Voice Weave uses screen recording permission for an optional system-audio check. This permission can expose your screen.</string>
 </dict>
 </plist>

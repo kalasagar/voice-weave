@@ -1,4 +1,6 @@
-# VoiceWeave
+# Voice Weave
+
+*Turn conversations into commitments.*
 
 A local-first dictation and meeting assistant for macOS. Flutter UI, native Swift
 capture and speech, encrypted local storage. Inspired by Vaani, Wispr Flow and
@@ -60,25 +62,24 @@ end to end.
 
 ## Naming
 
-The product is **VoiceWeave**: one word, capital V and W, never "Voice Weave" or
-"voiceweave" in anything a person reads. Machine identifiers must be lowercase or
-dotted, so they differ on purpose.
+The product is **Voice Weave**: two words, both capitalized, no hyphen and no
+camel-case joining in anything a person reads. Machine identifiers cannot contain
+spaces, so they differ on purpose. This is a naming direction only; trademark and
+domain availability are not checked.
 
 | Where | Name | Why |
 |---|---|---|
-| App, window title, menu, notifications | `VoiceWeave` | Brand, shown to people |
-| App bundle and executable | `VoiceWeave.app` | `PRODUCT_NAME` in `macos/Runner/Configs/AppInfo.xcconfig` |
-| GitHub repository and folder | `voiceweave` | One word, so no hyphen needed |
-| Dart package, Rust crate | `voiceweave` | Both require lowercase |
-| Bundle ID | `com.voiceweave.voiceweave` | Reverse-DNS; keep stable, it keys Keychain, permissions and the data folder |
+| Brand, window title, menus, notifications | `Voice Weave` | Shown to people |
+| Tagline | Turn conversations into commitments. | |
+| App bundle and executable | `Voice Weave.app` | `PRODUCT_NAME` in `macos/Runner/Configs/AppInfo.xcconfig` |
+| GitHub repository and folder | `voice-weave` | Repos cannot contain spaces; hyphen marks the word break |
+| Dart package, Rust crate | `voiceweave` | Both require lowercase identifiers; renaming would touch every import |
+| Bundle ID | `com.voiceweave.voiceweave` | Reverse-DNS. Keep stable: it keys Keychain, permissions and the data folder |
 | Speech worker | `com.voiceweave.voiceweave.SpeechWorker` | Child of the app ID |
 | Platform channels | `voiceweave/<area>` | e.g. `voiceweave/calendar`, `voiceweave/meetingdetect` |
 | User data | `~/Library/Application Support/com.voiceweave.voiceweave/` | Derived from the bundle ID |
-| Models | `~/Library/Application Support/VoiceWeave/models/<model-name>/` | Folder name must equal the model ID |
+| Models and settings | `~/Library/Application Support/VoiceWeave/` | Existing path, kept so current data keeps working |
 | UI concept | `Stack` (`lib/ui_stack/`) | The commitments inbox layout |
-
-If the brand ever becomes two words, change the repo to `voice-weave` and leave the
-bundle ID alone.
 
 ## Layout
 

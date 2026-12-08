@@ -1,5 +1,5 @@
 name: voiceweave
-description: "VoiceWeave: a local-first dictation and meeting assistant for macOS."
+description: "Voice Weave: turn conversations into commitments. A local-first dictation and meeting assistant for macOS."
 publish_to: 'none'
 version: 0.1.0+1
 

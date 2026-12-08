@@ -1120,7 +1120,7 @@ class _MainAppState extends State<MainApp> {
           if (mounted) {
             setState(() {
               _shortcutMessage =
-                  'Allow VoiceWeave in System Settings > Privacy & Security > '
+                  'Allow Voice Weave in System Settings > Privacy & Security > '
                   'Accessibility, then try enabling the shortcut again.';
             });
           }
@@ -1497,7 +1497,7 @@ class _MainAppState extends State<MainApp> {
       theme: voiceWeaveTheme(),
       home: Scaffold(
         appBar: AppBar(
-          title: const Text('VoiceWeave development checks'),
+          title: const Text('Voice Weave development checks'),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
             onPressed: () => setState(() => _showDeveloper = false),

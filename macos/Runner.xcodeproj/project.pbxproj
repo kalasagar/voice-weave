@@ -112,7 +112,7 @@
 /* Begin PBXFileReference section */
 		333000ED22D3DE5D00554162 /* Warnings.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Warnings.xcconfig; sourceTree = "<group>"; };
 		335BBD1A22A9A15E00E9071D /* GeneratedPluginRegistrant.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = GeneratedPluginRegistrant.swift; sourceTree = "<group>"; };
-		33CC10ED2044A3C60003C045 /* VoiceWeave.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "VoiceWeave.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		33CC10ED2044A3C60003C045 /* Voice Weave.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Voice Weave.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		33CC10F02044A3C60003C045 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7F1AC0E100000002001FEA51 /* FeasibilityBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeasibilityBridge.swift; sourceTree = "<group>"; };
 		7A2026120700000000000002 /* ParakeetService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParakeetService.swift; sourceTree = "<group>"; };
@@ -211,7 +211,7 @@
 		33CC10EE2044A3C60003C045 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				33CC10ED2044A3C60003C045 /* VoiceWeave.app */,
+				33CC10ED2044A3C60003C045 /* Voice Weave.app */,
 				7A2026120700000000000101 /* SpeechWorker.xpc */,
 			);
 			name = Products;
@@ -321,7 +321,7 @@
 				7A2026120700000000000014 /* WhisperKit */,
 			);
 			productName = Runner;
-			productReference = 33CC10ED2044A3C60003C045 /* VoiceWeave.app */;
+			productReference = 33CC10ED2044A3C60003C045 /* Voice Weave.app */;
 			productType = "com.apple.product-type.application";
 		};
 		7A2026120700000000000100 /* SpeechWorker */ = {

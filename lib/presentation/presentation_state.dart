@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// Top-level destinations of the VoiceWeave shell, in navigation order.
+/// Top-level destinations of the Voice Weave shell, in navigation order.
 enum VoiceWeaveSection {
   dictate('Dictate', 'Speak and insert text where you are working.'),
   meetings('Meetings', 'Capture and transcribe meetings on this Mac.'),

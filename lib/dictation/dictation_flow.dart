@@ -160,7 +160,7 @@ class DictationFlow {
       }
       if (permission != 'authorized') {
         throw const StorageFailure(
-          'Microphone access is not available. Allow VoiceWeave in '
+          'Microphone access is not available. Allow Voice Weave in '
           'System Settings > Privacy & Security > Microphone, then retry.',
         );
       }
@@ -467,7 +467,7 @@ class DictationFlow {
       _set(
         DictationPhase.workerStopUnconfirmed,
         'The local speech worker did not confirm shutdown. Audio is saved. '
-        'Keep VoiceWeave open; transcription cannot safely retry yet.',
+        'Keep Voice Weave open; transcription cannot safely retry yet.',
       );
       return;
     }
