@@ -29,6 +29,9 @@ or reject.
 - Speech recognition runs locally (Parakeet via Core ML; Whisper is optional).
 - Summaries can use a local model (Ollama) or the GitHub Copilot CLI. Copilot sends
   transcript text, not audio, and asks for confirmation first.
+- This repository contains no real meeting data. Anything shown in screenshots,
+  demos or concept pages must be mock data. Real data lives only in
+  `~/Library/Application Support/`, outside the repo and ignored by git.
 - No analytics, no accounts. Where your data goes beyond this is up to you.
 
 ## Build (macOS, Apple silicon)

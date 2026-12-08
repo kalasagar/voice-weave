@@ -46,3 +46,17 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Personal data must never be committed: recordings, transcripts, databases, screenshots of real meetings
+*.sqlite
+*.sqlite-*
+*.db
+*.wav
+*.m4a
+*.mp3
+*.mp4
+*.caf
+*.vtt
+*.srt
+screenshots/
+/data/
