@@ -1,0 +1,41 @@
+name: voiceweave
+description: "A new Flutter project."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  material_ui: ^1.1.0
+  path_provider: ^2.1.6
+  sqlite3: ^3.9.3
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - macos/ThirdParty/ModelAttribution.txt
+    - macos/ThirdParty/SQLCipher/SQLCIPHER_LICENSE.txt
+    - macos/ThirdParty/WhisperKit/LICENSE
+    - macos/ThirdParty/WhisperKit/NOTICES
+    - macos/ThirdParty/FluidAudio/LICENSE
+    - macos/ThirdParty/FluidAudio/ThirdPartyLicenses/fastcluster-LICENSE.md
+    - macos/ThirdParty/FluidAudio/ThirdPartyLicenses/JapaneseG2P-LICENSE.md
+    - macos/ThirdParty/FluidAudio/ThirdPartyLicenses/KokoroAneSpanishFrenchG2P-LICENSE.md
+    - macos/ThirdParty/FluidAudio/ThirdPartyLicenses/LuxTtsEnglishG2P-LICENSE.md
+    - macos/ThirdParty/FluidAudio/ThirdPartyLicenses/NemoTextProcessing-LICENSE.md
+    - macos/ThirdParty/FluidAudio/ThirdPartyLicenses/vbx-LICENSE.md
+    - macos/ThirdParty/FluidAudio/ThirdPartyLicenses/KokoroANE-v3/mattmireles-LICENSE
+    - macos/ThirdParty/FluidAudio/ThirdPartyLicenses/KokoroANE-v3/conversion-LICENSE
+    - macos/ThirdParty/FluidAudio/ThirdPartyLicenses/KokoroANE-v3/NOTICE
+
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlcipher

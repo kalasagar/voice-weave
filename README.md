@@ -1,0 +1,70 @@
+# VoiceWeave
+
+A local-first dictation and meeting assistant for macOS. Flutter UI, native Swift
+capture and speech, encrypted local storage. Inspired by Vaani, Wispr Flow and
+Granola.
+
+The aim is zero manual steps: it notices a call, asks once to record, transcribes
+live, then writes the summary, a title and a list of commitments for you to accept
+or reject.
+
+## What it does
+
+- **Dictation:** hold or tap Fn, speak, and the text is pasted at the cursor and
+  copied. Vocabulary and spoken corrections ("scratch that") are applied.
+- **Meetings:** records system audio and the microphone, transcribes live, and
+  stops when the call ends. Transcript lines are labelled You / Them, and optionally
+  Speaker N.
+- **After a call:** a summary from a template you choose (markdown files you can
+  edit), an automatic title, and proposed commitments.
+- **Commitments inbox ("Stack"):** one card per meeting. Accept or reject each line
+  or the whole meeting, then mark accepted ones Mine or Follow up. Select several and
+  open a Copilot CLI session in Terminal with them as context.
+- **Floater and menu bar:** a small waveform capsule with Dictate / Record / Open.
+
+## Privacy
+
+- Audio, transcripts and the database stay on your Mac. The database is encrypted
+  (SQLCipher) and its key is kept in the macOS Keychain.
+- Speech recognition runs locally (Parakeet via Core ML; Whisper is optional).
+- Summaries can use a local model (Ollama) or the GitHub Copilot CLI. Copilot sends
+  transcript text, not audio, and asks for confirmation first.
+- No analytics, no accounts. Where your data goes beyond this is up to you.
+
+## Build (macOS, Apple silicon)
+
+Requires Xcode, Flutter and Rust.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+flutter pub get
+xcrun xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner \
+  -configuration Debug -destination platform=macOS,arch=arm64 \
+  -derivedDataPath build/dd -jobs 1 -disableAutomaticPackageResolution build
+```
+
+Speech models are not included. Place them under
+`~/Library/Application Support/VoiceWeave/models/<model-name>/`. See
+`macos/ThirdParty/ModelAttribution.txt` for sources and licenses.
+
+## Status
+
+Debug builds only; release signing and notarization are untested. Working on the
+author's Mac: dictation, saved-audio transcription, meeting transcripts, Copilot
+and local summaries, the commitments inbox. Not yet verified on a real multi-person
+call: the live committed transcript, speaker separation, and the full automatic flow
+end to end.
+
+## Layout
+
+- `lib/core_app/`: services the UI binds to (no widgets)
+- `lib/ui_stack/`, `lib/ui_kit/`: the interface
+- `lib/features/`: capture, transcription, summaries, commitments, vocabulary
+- `lib/storage/`: encrypted meeting store
+- `macos/Runner/`, `macos/SpeechWorker/`: native capture, detection, floater and the
+  sandboxed speech worker
+- `macos/ThirdParty/`: vendored FluidAudio, WhisperKit, SQLCipher with licenses
+
+## License
+
+MIT. Third-party components keep their own licenses.
