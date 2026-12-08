@@ -382,18 +382,43 @@ class _VocabularyPageState extends State<VocabularyPage> {
               'Names and terms that keep coming up will show here.',
               style: TextStyle(color: muted, fontSize: 13),
             )
-          : Wrap(
-              spacing: 8,
-              runSpacing: 8,
+          : Column(
               children: [
-                for (final w in sug.take(10))
-                  ActionChip(
-                    avatar: const Icon(Icons.add, size: 14),
-                    label: Text(w),
-                    onPressed: () async {
-                      await controller.addVocabularyTerm(term: w);
-                      await controller.loadSuggestions();
-                    },
+                for (final w in sug.take(8))
+                  Container(
+                    decoration: const BoxDecoration(
+                      border: Border(top: BorderSide(color: line)),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                w,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const Text(
+                                'keeps coming up in your meetings',
+                                style: TextStyle(fontSize: 12, color: muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.add, size: 14),
+                          label: const Text('Add'),
+                          onPressed: () async {
+                            await controller.addVocabularyTerm(term: w);
+                            await controller.loadSuggestions();
+                          },
+                        ),
+                      ],
+                    ),
                   ),
               ],
             ),

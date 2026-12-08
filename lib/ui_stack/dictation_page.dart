@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core_app/app_services.dart';
 import '../features/automation/meeting_autopilot.dart';
 import '../ui_kit/ds.dart';
+import '../features/personalization/personalization_controller.dart';
 
 /// Dictation: how to start it, where it is in the pipeline, and the last ten
 /// results with a visible Copy.
@@ -69,6 +70,8 @@ class DictationPage extends StatelessWidget {
                     _hold(d, status),
                     const SizedBox(height: 16),
                     _steps(step),
+                    const SizedBox(height: 16),
+                    _styles(),
                     if (processing) ...[
                       const SizedBox(height: 16),
                       _card(
@@ -170,6 +173,8 @@ class DictationPage extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 18),
+        _wave(d.active),
+        const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           decoration: BoxDecoration(
@@ -191,6 +196,86 @@ class DictationPage extends StatelessWidget {
       ],
     ),
   );
+
+  /// A row of bars: coloured while listening, grey when idle.
+  Widget _wave(bool active) {
+    const h = <double>[
+      6.0,
+      12,
+      20,
+      14,
+      26,
+      10,
+      18,
+      8,
+      22,
+      12,
+      28,
+      10,
+      16,
+      24,
+      8,
+      18,
+      12,
+      6,
+      20,
+      14,
+      10,
+      22,
+      8,
+      16,
+    ];
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (final v in h)
+          Container(
+            width: 3,
+            height: active ? v : 4,
+            margin: const EdgeInsets.symmetric(horizontal: 1.5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(2),
+              gradient: active
+                  ? const LinearGradient(
+                      colors: [Color(0xFF12D9C0), Color(0xFF0B5CF0)],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                    )
+                  : null,
+              color: active ? null : const Color(0xFFC9D0D6),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Style per app, from the app styles saved on the Vocabulary page.
+  Widget _styles() {
+    final c = services.personalization;
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) {
+        final styles = c.appStyles.styles;
+        return _card(
+          title: 'Style per app',
+          child: styles.isEmpty
+              ? const Text(
+                  'Every app uses Clean-up. Add an app on the Vocabulary page '
+                  '(App styles) to change it.',
+                  style: TextStyle(fontSize: 13, color: muted, height: 1.4),
+                )
+              : Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final s in styles.take(10))
+                      Pill('${s.appKey} · ${s.style}'),
+                  ],
+                ),
+        );
+      },
+    );
+  }
 
   Widget _steps(int current) {
     const names = [

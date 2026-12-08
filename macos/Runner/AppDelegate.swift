@@ -11,6 +11,9 @@ class AppDelegate: FlutterAppDelegate {
   private let menuBarBridge = MenuBarBridge()
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
+    // One window, no tabs: this removes View > Show Tab Bar and Show All Tabs.
+    NSWindow.allowsAutomaticWindowTabbing = false
+    mainFlutterWindow?.tabbingMode = .disallowed
     // The window property is not guaranteed to be set yet, so fall back to the open windows.
     let controller =
       (mainFlutterWindow?.contentViewController as? FlutterViewController)

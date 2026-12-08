@@ -5,17 +5,16 @@ import 'package:material_ui/material_ui.dart';
 import '../core_app/app_services.dart';
 import '../core_app/commitments_board.dart';
 import '../features/automation/meeting_autopilot.dart';
-import '../features/calendar/calendar_connect_card.dart';
 import '../features/meeting_capture/meeting_capture_controller.dart';
 import '../features/meeting_capture/meeting_capture_view.dart';
 import '../features/meeting_detection/meeting_detection_banner.dart';
-import '../features/preparation/preparation_view.dart';
 import '../ui_kit/ds.dart';
 import '../ui_kit/settings_body.dart';
 import 'dictation_page.dart';
 import 'inbox_page.dart';
 import 'keyboard_page.dart';
 import 'meetings_page.dart';
+import 'prepare_page.dart';
 import 'triage_list.dart';
 import 'vocabulary_page.dart';
 
@@ -33,6 +32,7 @@ class StackApp extends StatefulWidget {
 
 class _StackAppState extends State<StackApp> {
   String _page = 'inbox';
+  bool _stylesLoaded = false;
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
 
@@ -89,6 +89,40 @@ class _StackAppState extends State<StackApp> {
     },
   );
 
+  /// ⌘K: focus the bar when it is shown, otherwise open a search box.
+  void _focusSearch() {
+    if (s.settings.topBar == 'full') {
+      _searchFocus.requestFocus();
+      return;
+    }
+    final c = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        alignment: const Alignment(0, -0.6),
+        child: SizedBox(
+          width: 520,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: TextField(
+              controller: c,
+              autofocus: true,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search, size: 18),
+                hintText: 'Search meetings, commitments, words',
+                border: InputBorder.none,
+              ),
+              onSubmitted: (q) {
+                Navigator.of(ctx).pop();
+                _runSearch(q);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _runSearch(String q) {
     if (q.trim().length < 2) return;
     s.memory.search(q.trim());
@@ -97,10 +131,17 @@ class _StackAppState extends State<StackApp> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: s.settings,
+      builder: (context, _) => _shell(),
+    );
+  }
+
+  Widget _shell() {
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
-            _searchFocus.requestFocus(),
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+            _focusSearch,
       },
       child: Row(
         children: [
@@ -109,7 +150,7 @@ class _StackAppState extends State<StackApp> {
           Expanded(
             child: Column(
               children: [
-                _topBar(),
+                if (s.settings.topBar != 'hidden') _topBar(),
                 _strips(),
                 Expanded(child: _body()),
               ],
@@ -125,6 +166,7 @@ class _StackAppState extends State<StackApp> {
   Widget _rail() => ListenableBuilder(
     listenable: Listenable.merge([s.board, s.capture]),
     builder: (_, _) {
+      final labels = s.settings.railLabels;
       Widget item(String id, IconData icon, String tip, {int badge = 0}) {
         final on =
             _page == id ||
@@ -139,7 +181,7 @@ class _StackAppState extends State<StackApp> {
             borderRadius: BorderRadius.circular(12),
             onTap: () => setState(() => _page = id),
             child: Container(
-              width: 44,
+              width: labels ? 170 : 44,
               height: 44,
               margin: const EdgeInsets.only(bottom: 6),
               decoration: BoxDecoration(
@@ -147,9 +189,30 @@ class _StackAppState extends State<StackApp> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Stack(
-                alignment: Alignment.center,
+                alignment: labels ? Alignment.centerLeft : Alignment.center,
                 children: [
-                  Icon(icon, size: 21, color: on ? accent : muted),
+                  Padding(
+                    padding: EdgeInsets.only(left: labels ? 12 : 0),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 21, color: on ? accent : muted),
+                        if (labels) ...[
+                          const SizedBox(width: 12),
+                          Text(
+                            tip,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: on
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: on ? accent : ink,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                   if (badge > 0)
                     Positioned(
                       top: 4,
@@ -182,23 +245,22 @@ class _StackAppState extends State<StackApp> {
 
       final recording = s.capture.state.isActive;
       return Container(
-        width: 66,
+        width: labels ? 192 : 66,
         color: const Color(0xFFF1F3F4),
         padding: const EdgeInsets.symmetric(vertical: 12),
         child: Column(
           children: [
             Container(
-              width: 34,
-              height: 34,
+              width: 38,
+              height: 38,
               margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(5),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF12D9C0), Color(0xFF0B5CF0)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: line),
               ),
+              child: Image.asset('assets/brand/mark.png', fit: BoxFit.contain),
             ),
             item(
               'inbox',
@@ -254,7 +316,7 @@ class _StackAppState extends State<StackApp> {
   };
 
   Widget _topBar() => Container(
-    height: 52,
+    height: s.settings.topBar == 'compact' ? 40 : 52,
     padding: const EdgeInsets.symmetric(horizontal: 20),
     decoration: const BoxDecoration(
       border: Border(bottom: BorderSide(color: line)),
@@ -268,39 +330,47 @@ class _StackAppState extends State<StackApp> {
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
           ),
         ),
-        Expanded(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: TextField(
-                controller: _search,
-                focusNode: _searchFocus,
-                onSubmitted: _runSearch,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'Search meetings, commitments, words',
-                  prefixIcon: const Icon(Icons.search, size: 18),
-                  suffixText: '⌘K',
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: line),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: line),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: accent, width: 1.5),
+        if (s.settings.topBar == 'compact') ...[
+          const Spacer(),
+          IconButton(
+            tooltip: 'Search (⌘K)',
+            icon: const Icon(Icons.search, size: 19),
+            onPressed: _focusSearch,
+          ),
+        ] else
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: TextField(
+                  controller: _search,
+                  focusNode: _searchFocus,
+                  onSubmitted: _runSearch,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: 'Search meetings, commitments, words',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    suffixText: '⌘K',
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: line),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: line),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: accent, width: 1.5),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-        const SizedBox(width: 150),
+        if (s.settings.topBar != 'compact') const SizedBox(width: 150),
       ],
     ),
   );
@@ -365,7 +435,7 @@ class _StackAppState extends State<StackApp> {
     builder: (context, c) => Row(
       children: [
         Expanded(child: child),
-        if (c.maxWidth >= 1100) ...[
+        if (s.settings.commitmentsRail && c.maxWidth >= 1100) ...[
           const VerticalDivider(),
           CommitmentsRail(
             services: s,
@@ -390,6 +460,10 @@ class _StackAppState extends State<StackApp> {
       case 'search':
         return _searchResults();
       case 'dictate':
+        if (!_stylesLoaded) {
+          _stylesLoaded = true;
+          s.personalization.loadAppStylesFirstPage();
+        }
         return DictationPage(
           services: s,
           onShowKeyboard: () => setState(() => _page = 'keys'),
@@ -399,12 +473,10 @@ class _StackAppState extends State<StackApp> {
       case 'vocab':
         return VocabularyPage(services: s);
       case 'prepare':
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(26, 18, 26, 24),
-          children: [
-            CalendarConnectCard(s.calendar),
-            SizedBox(height: 700, child: PreparationView(s.preparation)),
-          ],
+        return PreparePage(
+          services: s,
+          onOpenMeetings: () => setState(() => _page = 'meetings'),
+          onRecord: s.toggleRecording,
         );
       case 'settings':
         return SettingsBody(services: s);

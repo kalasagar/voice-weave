@@ -31,6 +31,13 @@ class AiSettings extends ChangeNotifier {
   bool systemAudioVerified = false;
   bool showFloater = true;
   bool tellSpeakersApart = false;
+
+  /// Top bar: 'full' (title and search), 'compact' (search icon) or 'hidden'.
+  String topBar = 'full';
+  bool railLabels = false;
+  bool commitmentsRail = true;
+  bool developerTools = false;
+  bool developmentChecks = false;
   String templateId = defaultTemplateId;
   List<SummaryTemplate> templates = builtInTemplates;
 
@@ -64,6 +71,13 @@ class AiSettings extends ChangeNotifier {
           settings.systemAudioVerified = raw['systemAudioVerified'] == true;
           settings.showFloater = raw['showFloater'] != false;
           settings.tellSpeakersApart = raw['tellSpeakersApart'] == true;
+          if (const {'full', 'compact', 'hidden'}.contains(raw['topBar'])) {
+            settings.topBar = raw['topBar'] as String;
+          }
+          settings.railLabels = raw['railLabels'] == true;
+          settings.commitmentsRail = raw['commitmentsRail'] != false;
+          settings.developerTools = raw['developerTools'] == true;
+          settings.developmentChecks = raw['developmentChecks'] == true;
           if (raw['templateId'] is String) {
             settings.templateId = raw['templateId'] as String;
           }
@@ -115,6 +129,11 @@ class AiSettings extends ChangeNotifier {
     bool? showFloater,
     bool? tellSpeakersApart,
     String? templateId,
+    String? topBar,
+    bool? railLabels,
+    bool? commitmentsRail,
+    bool? developerTools,
+    bool? developmentChecks,
   }) async {
     this.provider = provider ?? this.provider;
     if (copilotConfirmed != null) copilotDecided = true;
@@ -126,6 +145,11 @@ class AiSettings extends ChangeNotifier {
     this.showFloater = showFloater ?? this.showFloater;
     this.tellSpeakersApart = tellSpeakersApart ?? this.tellSpeakersApart;
     this.templateId = templateId ?? this.templateId;
+    this.topBar = topBar ?? this.topBar;
+    this.railLabels = railLabels ?? this.railLabels;
+    this.commitmentsRail = commitmentsRail ?? this.commitmentsRail;
+    this.developerTools = developerTools ?? this.developerTools;
+    this.developmentChecks = developmentChecks ?? this.developmentChecks;
     notifyListeners();
     try {
       await _file.parent.create(recursive: true);
@@ -141,6 +165,11 @@ class AiSettings extends ChangeNotifier {
           'showFloater': this.showFloater,
           'tellSpeakersApart': this.tellSpeakersApart,
           'templateId': this.templateId,
+          'topBar': this.topBar,
+          'railLabels': this.railLabels,
+          'commitmentsRail': this.commitmentsRail,
+          'developerTools': this.developerTools,
+          'developmentChecks': this.developmentChecks,
         }),
       );
     } catch (_) {

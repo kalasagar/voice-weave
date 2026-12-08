@@ -11,6 +11,7 @@ import '../intelligence/ai_settings.dart';
 import '../intelligence/local_model_client.dart';
 import '../intelligence/meeting_intelligence.dart';
 import '../intelligence/meeting_prefs.dart';
+import '../../core_app/dev_flags.dart';
 import '../intelligence/summary_templates.dart';
 import '../meeting_transcription/meeting_transcription_controller.dart';
 import '../memory/memory_controller.dart';
@@ -221,7 +222,7 @@ class MeetingAutopilot extends ChangeNotifier {
   /// none exist. One at a time, in the background; never blocks a live run.
   Future<void> backfill({int limit = 5}) async {
     void trace(String m) {
-      if (kDebugMode) {
+      if (DevFlags.enabled) {
         File('/tmp/vw-backfill.log')
             .writeAsStringSync('$m\n', mode: FileMode.append);
       }
@@ -248,7 +249,7 @@ class MeetingAutopilot extends ChangeNotifier {
           if (needsCommitments) await findCommitments(meeting.id);
         } catch (e) {
           // One meeting failing must not stop the others.
-          if (kDebugMode) {
+          if (DevFlags.enabled) {
             File(
               '/tmp/vw-backfill.log',
             ).writeAsStringSync('${meeting.id}: $e\n', mode: FileMode.append);
@@ -300,7 +301,7 @@ class MeetingAutopilot extends ChangeNotifier {
           (intelligence) => intelligence.extractCommitments(meetingId),
         )).claims;
       } catch (e) {
-        if (kDebugMode) {
+        if (DevFlags.enabled) {
           File('/tmp/vw-backfill.log')
               .writeAsStringSync('extract failed: $e\n', mode: FileMode.append);
         }
@@ -319,7 +320,7 @@ class MeetingAutopilot extends ChangeNotifier {
         // Without the list, duplicates are possible but nothing is lost.
       }
       lastCommitmentCount = 0;
-      if (kDebugMode) {
+      if (DevFlags.enabled) {
         File('/tmp/vw-backfill.log').writeAsStringSync(
           'claims for $meetingId: ${claims.length}\n',
           mode: FileMode.append,

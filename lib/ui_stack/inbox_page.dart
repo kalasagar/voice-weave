@@ -335,25 +335,33 @@ class CommitmentsRail extends StatelessWidget {
                   ],
                 ),
               ),
-              if (board.selected.isNotEmpty)
-                SizedBox(
-                  width: double.infinity,
+              SizedBox(
+                width: double.infinity,
+                child: Tooltip(
+                  message: board.selected.isEmpty
+                      ? 'Tick commitments above, then work on them together'
+                      : '',
                   child: FilledButton.icon(
                     icon: const Icon(Icons.terminal, size: 15),
                     label: Text(
-                      'Work on ${board.selected.length} with Copilot',
+                      board.selected.isEmpty
+                          ? 'Work with Copilot'
+                          : 'Work on ${board.selected.length} with Copilot',
                     ),
-                    onPressed: () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      final problem = await board.workWithCopilot();
-                      if (problem != null) {
-                        messenger.showSnackBar(
-                          SnackBar(content: Text(problem)),
-                        );
-                      }
-                    },
+                    onPressed: board.selected.isEmpty
+                        ? null
+                        : () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final problem = await board.workWithCopilot();
+                            if (problem != null) {
+                              messenger.showSnackBar(
+                                SnackBar(content: Text(problem)),
+                              );
+                            }
+                          },
                   ),
                 ),
+              ),
             ],
           ),
         );

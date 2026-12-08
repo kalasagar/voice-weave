@@ -184,6 +184,37 @@ class PreparationController extends ChangeNotifier {
 
   bool _autoPrepared = false;
 
+  /// The calendar event the current brief was written for.
+  String? briefEventId;
+
+  /// Writes a brief for one calendar event, from past meetings that share a
+  /// word with its title and from the open commitments.
+  Future<void> prepareFor(CalendarEvent event) async {
+    if (_buildingBrief) return;
+    briefEventId = event.id;
+    setTitle(event.title);
+    if (event.notes != null) setAgenda(event.notes!);
+    await Future.wait([loadMeetings(), loadCommitments()]);
+    _selectedMeetings.clear();
+    final words = {
+      for (final w in event.title.toLowerCase().split(RegExp(r'[^a-z0-9]+')))
+        if (w.length > 3) w,
+    };
+    for (final meeting in _meetingPicker.meetings) {
+      if (_selectedMeetings.length >= maxSelectedMeetings) break;
+      final title = meeting.title.toLowerCase();
+      if (words.any(title.contains)) toggleMeetingSelection(meeting);
+    }
+    for (final item in _commitmentPicker.items) {
+      if (_selectedCommitments.length >= maxSelectedCommitments) break;
+      if (!_selectedCommitments.containsKey(item.id)) {
+        toggleCommitmentSelection(item);
+      }
+    }
+    _editedByUser = false;
+    await buildBrief();
+  }
+
   /// Prepares a brief with no clicks: takes the next calendar event (within
   /// a day), selects recent meetings that share a word with its title and
   /// the open commitments, and builds the brief. Runs once per session; does
@@ -201,23 +232,7 @@ class PreparationController extends ChangeNotifier {
       if (events.isEmpty) return;
       events.sort((a, b) => a.start.compareTo(b.start));
       final next = events.first;
-      setTitle(next.title);
-      if (next.notes != null) setAgenda(next.notes!);
-      await Future.wait([loadMeetings(), loadCommitments()]);
-      final words = {
-        for (final w in next.title.toLowerCase().split(RegExp(r'[^a-z0-9]+')))
-          if (w.length > 3) w,
-      };
-      for (final meeting in _meetingPicker.meetings) {
-        if (_selectedMeetings.length >= maxSelectedMeetings) break;
-        final title = meeting.title.toLowerCase();
-        if (words.any(title.contains)) toggleMeetingSelection(meeting);
-      }
-      for (final item in _commitmentPicker.items) {
-        if (_selectedCommitments.length >= maxSelectedCommitments) break;
-        toggleCommitmentSelection(item);
-      }
-      await buildBrief();
+      await prepareFor(next);
     } catch (_) {
       _autoPrepared = false;
     }

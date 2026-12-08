@@ -19,6 +19,7 @@ import 'dictation/saved_audio_transcriber.dart';
 import 'features/menubar/menubar_controller.dart';
 import 'features/permissions/permissions_strip.dart';
 import 'core_app/debug_seed.dart';
+import 'core_app/dev_flags.dart';
 import 'features/intelligence/ai_settings.dart';
 import 'features/preparation/preparation_controller.dart';
 import 'features/personalization/personalization_controller.dart';
@@ -166,17 +167,13 @@ class _MainAppState extends State<MainApp> {
   @override
   void initState() {
     super.initState();
-    if (kDebugMode) {
-      // Expose the development checks to macOS accessibility tools.
-      _semantics = WidgetsBinding.instance.ensureSemantics();
-    }
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'hotkeyFired' && mounted) {
         setState(() => _results['hotkeyDelivery'] = 'Cmd+Shift+V received');
       }
     });
     _loadModel();
-    _startDebugRemote();
+    _syncDeveloper();
     unawaited(_openWorkspace());
   }
 
@@ -389,8 +386,23 @@ class _MainAppState extends State<MainApp> {
   final _debugPage = ValueNotifier<String>('meetings');
   Timer? _debugTimer;
 
+  /// Starts or stops the remote test commands to match the developer switch.
+  void _syncDeveloper() {
+    final on = _aiSettings?.developerTools ?? false;
+    DevFlags.setting = on;
+    if (DevFlags.enabled) {
+      _semantics ??= WidgetsBinding.instance.ensureSemantics();
+      if (_debugTimer == null) _startDebugRemote();
+    } else {
+      _debugTimer?.cancel();
+      _debugTimer = null;
+      _semantics?.dispose();
+      _semantics = null;
+    }
+  }
+
   void _startDebugRemote() {
-    if (!kDebugMode) return;
+    if (!DevFlags.enabled) return;
     _debugTimer = Timer.periodic(const Duration(milliseconds: 700), (_) async {
       final file = File('/tmp/vw-cmd.txt');
       if (!file.existsSync()) return;
@@ -552,10 +564,23 @@ class _MainAppState extends State<MainApp> {
             case 'acceptall':
               await _commitmentsBoard!.setStatusMany([
                 for (final i in _commitmentsBoard!.items)
-                  if (i.item.status == 'proposed' &&
-                      i.meeting.id == parts[1])
+                  if (i.item.status == 'proposed' && i.meeting.id == parts[1])
                     i.item,
               ], 'open');
+            case 'section':
+              debugSettingsSection.value = parts[1];
+            case 'setting':
+              {
+                final st = _aiSettings!;
+                switch (parts[1]) {
+                  case 'topBar':
+                    await st.update(topBar: parts[2]);
+                  case 'railLabels':
+                    await st.update(railLabels: parts[2] == 'true');
+                  case 'commitmentsRail':
+                    await st.update(commitmentsRail: parts[2] == 'true');
+                }
+              }
             case 'detect':
               _detection?.debugSimulateDetected(parts.sublist(1).join(' '));
             case 'mocktitles':
@@ -719,6 +744,8 @@ class _MainAppState extends State<MainApp> {
           diarizeEnabled: () => _aiSettings?.tellSpeakersApart ?? false,
         );
         _aiSettings = aiSettings;
+        aiSettings.addListener(_syncDeveloper);
+        _syncDeveloper();
         _autopilot = MeetingAutopilot(
           store: store,
           transcription: _meetingTranscription!,
@@ -1538,7 +1565,8 @@ class _MainAppState extends State<MainApp> {
         onTranscribeAudio: _canTranscribeSavedAudio
             ? (id) => unawaited(_dictationFlow!.transcribeSavedAudio(id))
             : null,
-        onOpenDevelopmentPreview: kDebugMode
+        onOpenDevelopmentPreview:
+            DevFlags.enabled && (_aiSettings?.developmentChecks ?? false)
             ? () => setState(() => _showDeveloper = true)
             : null,
       );

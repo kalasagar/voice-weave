@@ -20,6 +20,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/brand/mark.png
     - macos/ThirdParty/ModelAttribution.txt
     - macos/ThirdParty/SQLCipher/SQLCIPHER_LICENSE.txt
     - macos/ThirdParty/WhisperKit/LICENSE
