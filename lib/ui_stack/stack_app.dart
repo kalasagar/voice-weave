@@ -298,13 +298,7 @@ class _StackAppState extends State<StackApp> {
             _ => 'Inbox',
           }, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           const SizedBox(width: 12),
-          const Expanded(
-            child: Text(
-              'J/K move · A accept · R reject · M mine · F follow up · D done · Space select · Enter source',
-              style: TextStyle(fontSize: 11.5, color: _muted),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          const Spacer(),
           if (s.board.selected.isNotEmpty)
             FilledButton.icon(
               icon: const Icon(Icons.terminal, size: 15),

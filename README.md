@@ -2,45 +2,117 @@
   <img src="assets/brand/banner.png" alt="Voice Weave: Conversations. Commitments. Action." width="720">
 </p>
 
+<p align="center">
+  <b>Local-first meeting notes, dictation and commitment tracking for macOS.</b><br>
+  Turn conversations into commitments, without a bot in the call and without your audio leaving your Mac.
+</p>
+
+<p align="center">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-macOS%20(Apple%20silicon)-1F5F64">
+  <img alt="Built with" src="https://img.shields.io/badge/built%20with-Flutter%20%2B%20Swift-0B5CF0">
+  <img alt="Privacy" src="https://img.shields.io/badge/privacy-local--first-12D9C0">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey">
+  <img alt="Status" src="https://img.shields.io/badge/status-early%20preview-orange">
+</p>
+
 # Voice Weave
 
 **Conversations. Commitments. Action.**
 
-*Turn conversations into commitments.*
+Most meeting tools stop at a transcript. The useful part is what people agreed to do, and that is the part that gets lost. Voice Weave records the call from your Mac, transcribes it on the device, writes the summary, and hands you a short list of proposed commitments to accept or reject. It also gives you push-to-talk dictation in any app.
 
-A local-first dictation and meeting assistant for macOS. Flutter UI, native Swift
-capture and speech, encrypted local storage. Inspired by Vaani, Wispr Flow and
-Granola.
+<p align="center">
+  <img src="assets/screenshots/inbox.png" alt="The commitments inbox: one card per meeting, with a tick or a cross for each proposed commitment" width="900">
+</p>
 
-The aim is zero manual steps: it notices a call, asks once to record, transcribes
-live, then writes the summary, a title and a list of commitments for you to accept
-or reject.
+## Why Voice Weave
 
-## What it does
+- **It decides less, so you decide less.** One prompt when a call starts. After that, transcript, summary, title and commitments happen on their own.
+- **Commitments, not just notes.** Every call ends with a short inbox of "who will do what", each line tied to the quote it came from.
+- **Private by design.** Audio, transcripts and the database stay on your Mac. There is no cloud account and no bot joins your call.
+- **Works where you already are.** Dictation pastes at your cursor in any app. Meetings are captured from system audio, so Zoom, Teams, Meet or a browser tab all work.
+- **Yours to shape.** Summary templates are plain markdown files. Vocabulary and spoken corrections teach it your names and terms.
 
-- **Dictation:** hold or tap Fn, speak, and the text is pasted at the cursor and
-  copied. Vocabulary and spoken corrections ("scratch that") are applied.
-- **Meetings:** records system audio and the microphone, transcribes live, and
-  stops when the call ends. Transcript lines are labelled You / Them, and optionally
-  Speaker N.
-- **After a call:** a summary from a template you choose (markdown files you can
-  edit), an automatic title, and proposed commitments.
-- **Commitments inbox ("Stack"):** one card per meeting. Accept or reject each line
-  or the whole meeting, then mark accepted ones Mine or Follow up. Select several and
-  open a Copilot CLI session in Terminal with them as context.
-- **Floater and menu bar:** a small waveform capsule with Dictate / Record / Open.
+## Features
+
+### Commitments inbox
+
+One card per meeting. Accept or reject each proposed commitment with a tick or a cross, or decide a whole meeting at once. Accepted items become **Mine** or **Follow up**. Select several and open a GitHub Copilot CLI session with them as context.
+
+### Call detection
+
+When a meeting app is in a call, Voice Weave asks once: "Record this meeting?" The prompt clears itself if you ignore it, and recording stops when the call's audio ends.
+
+<p align="center">
+  <img src="assets/screenshots/call-prompt.png" alt="Prompt shown when a call is detected: Record this meeting?" width="900">
+</p>
+
+### Dictation anywhere
+
+Hold **Fn** to talk, or tap it to start and tap again to stop. The text is cleaned up (fillers, stutters, "scratch that"), pasted where your cursor is, and copied. A small floating bar shows that it is listening, and the last ten dictations are one click from being copied again.
+
+<p align="center">
+  <img src="assets/screenshots/floater.png" alt="The floating bar: a live waveform while dictating, and a one-tap prompt to record a detected call" width="640">
+</p>
+
+### Meeting notes you can steer
+
+Every meeting has four tabs: **Commitments**, **Summary**, **Notes** and **Transcript**. Summaries follow a template (general notes, customer call, design review, 1:1, incident review, or your own) with timestamps back into the transcript. Type "shorter, only decisions" under a summary to refine it.
+
+<p align="center">
+  <img src="assets/screenshots/meeting-summary.png" alt="A meeting summary with notes, decisions and action items" width="900">
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/meeting-transcript.png" alt="A transcript with timestamps and You and Them labels" width="900">
+</p>
+
+### Speakers and live transcript
+
+The microphone and the far end of the call are recorded separately, so lines are labelled **You** and **Them**. An optional diarizer separates individual speakers. The transcript is built while the call is happening, so only the tail is left when you hang up.
+
+### Vocabulary and spoken corrections
+
+Add names and terms, and the tool learns how they are often misheard. Spoken corrections such as "scratch that" or "A, no, B" are applied automatically.
+
+### Settings that run once
+
+Pick a summary provider, a template and a speech model once. Everything after that is automatic.
+
+<p align="center">
+  <img src="assets/screenshots/settings.png" alt="Settings: summary provider, templates, speech model, vocabulary" width="900">
+</p>
+
+> The screenshots are of the running app using invented meetings and people. No real conversations are shown or stored in this repository.
+
+## How it works
+
+1. **Detect.** A native monitor notices a meeting app playing and capturing call audio, and asks once.
+2. **Capture.** System audio and your microphone are recorded as separate tracks into an encrypted store.
+3. **Transcribe.** Speech recognition runs on the device (Parakeet through Core ML; Whisper optional) in a sandboxed worker with no network access.
+4. **Summarize.** Text, never audio, goes to the GitHub Copilot CLI after a one-time confirmation, or to a local model through Ollama. Citations are checked against the transcript and unsupported claims are dropped.
+5. **Propose.** Commitments are extracted with their source quote and land in the inbox for you to accept or reject.
 
 ## Privacy
 
-- Audio, transcripts and the database stay on your Mac. The database is encrypted
-  (SQLCipher) and its key is kept in the macOS Keychain.
-- Speech recognition runs locally (Parakeet via Core ML; Whisper is optional).
-- Summaries can use a local model (Ollama) or the GitHub Copilot CLI. Copilot sends
-  transcript text, not audio, and asks for confirmation first.
-- This repository contains no real meeting data. Anything shown in screenshots,
-  demos or concept pages must be mock data. Real data lives only in
-  `~/Library/Application Support/`, outside the repo and ignored by git.
-- No analytics, no accounts. Where your data goes beyond this is up to you.
+| Data | Where it lives | Leaves your Mac? |
+|---|---|---|
+| Audio | Encrypted local store | No |
+| Transcripts and notes | Encrypted local database (SQLCipher); key in the macOS Keychain | No |
+| Speech recognition | On-device model, sandboxed worker without network entitlement | No |
+| Summaries | Copilot CLI (text only, after a one-time confirmation) or a local model | Text only, and only if you choose Copilot |
+
+No analytics, no accounts and no telemetry. This repository contains no real meeting data; screenshots use invented examples. Where your own data goes beyond this is up to you.
+
+## Who it is for
+
+- People who spend the day in calls and need the follow-ups to survive them.
+- Anyone who dictates a lot and wants it to work in every app.
+- Teams and individuals who cannot send meeting audio to a cloud service.
+
+## Status
+
+Early preview, tested on one Apple-silicon Mac with debug builds. Working today: dictation, saved-audio transcription, meeting transcripts, Copilot and local summaries, the commitments inbox, call detection and the floating bar. Not yet verified on real multi-person calls: the live committed transcript, speaker separation, and the full automatic flow end to end. Release signing and notarization are untested.
 
 ## Build (macOS, Apple silicon)
 
@@ -58,13 +130,17 @@ Speech models are not included. Place them under
 `~/Library/Application Support/VoiceWeave/models/<model-name>/`. See
 `macos/ThirdParty/ModelAttribution.txt` for sources and licenses.
 
-## Status
+## Roadmap
 
-Debug builds only; release signing and notarization are untested. Working on the
-author's Mac: dictation, saved-audio transcription, meeting transcripts, Copilot
-and local summaries, the commitments inbox. Not yet verified on a real multi-person
-call: the live committed transcript, speaker separation, and the full automatic flow
-end to end.
+- Release signing and notarization, then a downloadable build
+- Verification on real multi-person calls; speaker names
+- Better commitment wording: owner, action and due date
+- Calendar-aware meeting preparation
+- Windows
+
+## Contributing
+
+Issues and pull requests are welcome. The aim is to make it work very well for one person first; fixes that help others are gladly accepted. Please keep real meeting data out of issues, screenshots and tests.
 
 ## Brand
 
@@ -117,4 +193,6 @@ domain availability are not checked.
 
 ## License
 
-MIT. Third-party components keep their own licenses.
+MIT. Third-party components keep their own licenses; see `macos/ThirdParty`.
+
+<sub>Keywords: meeting notes, AI notetaker, meeting transcription, action items, dictation, speech to text, local-first, privacy-first, on-device AI, macOS.</sub>
