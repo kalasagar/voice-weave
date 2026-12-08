@@ -58,5 +58,5 @@ app.*.map.json
 *.caf
 *.vtt
 *.srt
-screenshots/
+/screenshots/
 /data/
