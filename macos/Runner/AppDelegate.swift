@@ -25,6 +25,12 @@ class AppDelegate: FlutterAppDelegate {
     calendarBridge.register(with: controller.engine.binaryMessenger)
     meetingDetectionBridge.register(with: controller.engine.binaryMessenger)
     menuBarBridge.register(with: controller.engine.binaryMessenger)
+    #if DEBUG
+    // Documentation screenshots need a visible window at the requested size.
+    if FileManager.default.fileExists(atPath: "/tmp/vw-window.txt") {
+      mainFlutterWindow?.makeKeyAndOrderFront(nil)
+    }
+    #endif
   }
 
   // Stays running in the menu bar so meetings can still be detected.

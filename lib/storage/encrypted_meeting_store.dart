@@ -234,7 +234,12 @@ enum FollowUpDeletionChoice {
 class EncryptedMeetingStore {
   EncryptedMeetingStore._(this._path, this._key);
 
-  static const _keyName = 'voiceweave.database.key.v1';
+  /// Debug builds made with `--dart-define=VW_MOCK=true` use a separate
+  /// database and key, so documentation screenshots never touch real data.
+  static const _mock = bool.fromEnvironment('VW_MOCK');
+  static const _keyName = _mock
+      ? 'voiceweave.database.key.mock'
+      : 'voiceweave.database.key.v1';
   static const _secureStorage = FlutterSecureStorage(
     iOptions: IOSOptions(
       accountName: 'com.voiceweave.store',
@@ -255,7 +260,9 @@ class EncryptedMeetingStore {
   static Future<EncryptedMeetingStore> open() async {
     await Isolate.run(_verifyCipher);
     final support = await getApplicationSupportDirectory();
-    final directory = Directory('${support.path}/VoiceWeave');
+    final directory = Directory(
+      '${support.path}/${_mock ? 'VoiceWeave-mock' : 'VoiceWeave'}',
+    );
     await directory.create(recursive: true);
     final databasePath = '${directory.path}/meetings.sqlite';
     final lock = await File('${directory.path}/database.lock')

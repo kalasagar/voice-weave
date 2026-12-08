@@ -132,6 +132,11 @@ class MeetingDetectionController extends ChangeNotifier {
     }
   }
 
+  /// Debug harness only: shows the "Record this meeting?" prompt as if a call
+  /// in [name] had been detected.
+  void debugSimulateDetected(String name) =>
+      _handleDetected({'pid': 1, 'name': name, 'bundleId': 'debug'});
+
   void _handleDetected(Map<Object?, Object?>? arguments) {
     final meeting = _parse(arguments);
     if (meeting == null || _disposed) return;

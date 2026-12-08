@@ -18,6 +18,7 @@ import 'features/automation/meeting_autopilot.dart';
 import 'dictation/saved_audio_transcriber.dart';
 import 'features/menubar/menubar_controller.dart';
 import 'features/permissions/permissions_strip.dart';
+import 'core_app/debug_seed.dart';
 import 'features/intelligence/ai_settings.dart';
 import 'features/preparation/preparation_controller.dart';
 import 'features/personalization/personalization_controller.dart';
@@ -381,6 +382,10 @@ class _MainAppState extends State<MainApp> {
 
   // DEBUG-REMOTE: file-driven review harness (debug builds only).
   final _debugShotKey = GlobalKey();
+
+  /// Harness only: lays the app out at this size so screenshots can be larger
+  /// than the real window.
+  Size? _debugSize;
   final _debugPage = ValueNotifier<String>('meetings');
   Timer? _debugTimer;
 
@@ -518,6 +523,42 @@ class _MainAppState extends State<MainApp> {
               File('/tmp/vw-tail.txt').writeAsStringSync(out.toString());
             case 'scan':
               await _commitmentsBoard?.scan();
+            case 'size':
+              setState(
+                () => _debugSize = Size(
+                  double.parse(parts[1]),
+                  double.parse(parts[2]),
+                ),
+              );
+            case 'dictate':
+              unawaited(_dictationAction());
+            case 'detect':
+              _detection?.debugSimulateDetected(parts.sublist(1).join(' '));
+            case 'mocktitles':
+              for (final m in mockMeetings(DateTime.now())) {
+                await _store!.renameMeeting(m.id, m.title);
+              }
+              await _memory!.refreshMeetings();
+              await _commitmentsBoard?.load();
+            case 'seed':
+              // Throwaway database only: invented meetings for screenshots.
+              await seedMockMeetings(_store!);
+              await _memory!.refreshMeetings();
+              for (final m in List.of(_memory!.meetings)) {
+                if (!m.id.startsWith('mock-')) continue;
+                await _autopilot!.rerun(
+                  meetingId: m.id,
+                  title: m.title,
+                  startedAt: m.startedAt,
+                  template: _aiSettings!.template,
+                );
+                File('/tmp/vw-seed.txt').writeAsStringSync(
+                  '${m.id} ${_autopilot!.status.stage} ${_autopilot!.status.message}\n',
+                  mode: FileMode.append,
+                );
+              }
+              await _memory!.refreshMeetings();
+              await _commitmentsBoard?.load();
             case 'tab':
               debugMeetingTab.value = int.parse(parts[1]);
             case 'filter':
@@ -1478,19 +1519,30 @@ class _MainAppState extends State<MainApp> {
             : null,
       );
       final services = _services(presentation, presentationCallbacks);
+      final app = _WithPermissions(
+        settings: _aiSettings,
+        child: RepaintBoundary(
+          key: _debugShotKey,
+          child: services == null
+              ? const Center(child: Text('Opening the workspace…'))
+              : Material(
+                  child: StackApp(services: services, page: _debugPage),
+                ),
+        ),
+      );
+      final size = _debugSize;
       return MaterialApp(
         theme: voiceWeaveTheme(),
-        home: _WithPermissions(
-          settings: _aiSettings,
-          child: RepaintBoundary(
-            key: _debugShotKey,
-            child: services == null
-                ? const Center(child: Text('Opening the workspace…'))
-                : Material(
-                    child: StackApp(services: services, page: _debugPage),
-                  ),
-          ),
-        ),
+        home: size == null
+            ? app
+            : OverflowBox(
+                alignment: Alignment.topLeft,
+                minWidth: size.width,
+                maxWidth: size.width,
+                minHeight: size.height,
+                maxHeight: size.height,
+                child: app,
+              ),
       );
     }
     return MaterialApp(
