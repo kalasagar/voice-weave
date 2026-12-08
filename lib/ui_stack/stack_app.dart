@@ -8,6 +8,7 @@ import '../features/automation/meeting_autopilot.dart';
 import '../features/meeting_capture/meeting_capture_controller.dart';
 import '../features/meeting_capture/meeting_capture_view.dart';
 import '../features/meeting_detection/meeting_detection_banner.dart';
+import '../core_app/debug_hooks.dart';
 import '../ui_kit/ds.dart';
 import '../ui_kit/settings_body.dart';
 import 'dictation_page.dart';
@@ -350,7 +351,27 @@ class _StackAppState extends State<StackApp> {
                     isDense: true,
                     hintText: 'Search meetings, commitments, words',
                     prefixIcon: const Icon(Icons.search, size: 18),
-                    suffixText: '⌘K',
+                    suffixIcon: const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.fromBorderSide(
+                            BorderSide(color: line),
+                          ),
+                          borderRadius: BorderRadius.all(Radius.circular(5)),
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          child: Text(
+                            '⌘K',
+                            style: TextStyle(fontSize: 11, color: muted),
+                          ),
+                        ),
+                      ),
+                    ),
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(
@@ -370,10 +391,31 @@ class _StackAppState extends State<StackApp> {
               ),
             ),
           ),
-        if (s.settings.topBar != 'compact') const SizedBox(width: 150),
+        const SizedBox(width: 12),
+        FilledButton.icon(
+          icon: const Icon(Icons.add, size: 16),
+          label: const Text('New note'),
+          onPressed: _newNote,
+        ),
       ],
     ),
   );
+
+  /// An empty note you type into: a meeting with no recording, opened on
+  /// its Notes tab.
+  Future<void> _newNote() async {
+    final id = 'note-${DateTime.now().microsecondsSinceEpoch}';
+    final now = DateTime.now();
+    await s.store.createMeeting(id: id, title: 'New note', startedAt: now);
+    await s.memory.refreshMeetings();
+    await s.memory.openMeeting(
+      meetingId: id,
+      title: 'New note',
+      startedAt: now,
+    );
+    debugMeetingTab.value = 2;
+    if (mounted) setState(() => _page = 'meetings');
+  }
 
   Widget _strips() => ListenableBuilder(
     listenable: Listenable.merge([s.autopilot, s.capture, s.detection]),

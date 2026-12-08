@@ -27,6 +27,7 @@ class KeyboardPage extends StatelessWidget {
     String desc,
     List<String> keys, {
     String? note,
+    bool active = false,
   }) => Container(
     decoration: const BoxDecoration(
       border: Border(top: BorderSide(color: line)),
@@ -52,6 +53,10 @@ class KeyboardPage extends StatelessWidget {
             ),
           ),
         Row(children: [for (final k in keys) _key(k)]),
+        if (active) ...[
+          const SizedBox(width: 12),
+          const Pill('Active', color: green, fill: Color(0x1F1B7F3B)),
+        ],
       ],
     ),
   );
@@ -108,12 +113,20 @@ class KeyboardPage extends StatelessWidget {
         LayoutBuilder(
           builder: (context, c) {
             final global = _card('Anywhere on your Mac', [
-              _row('Dictate', 'Hold to talk, release to paste', [
-                'fn',
-              ], note: 'Hold'),
-              _row('Dictate, hands free', 'Tap to start, tap again to stop', [
-                'fn',
-              ], note: 'Tap'),
+              _row(
+                'Dictate',
+                'Hold to talk, release to paste',
+                ['fn'],
+                note: 'Hold',
+                active: true,
+              ),
+              _row(
+                'Dictate, hands free',
+                'Tap to start, tap again to stop',
+                ['fn'],
+                note: 'Tap',
+                active: true,
+              ),
             ]);
             final inApp = _card('Inside Voice Weave', [
               _row(

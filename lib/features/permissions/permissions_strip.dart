@@ -8,6 +8,105 @@ import '../intelligence/ai_settings.dart';
 
 enum PermissionState { granted, missing, unknown }
 
+/// One permission as the Settings page shows it.
+class PermissionInfo {
+  PermissionInfo(this.label, this.why, this.state, this.grant);
+
+  final String label;
+  final String why;
+  final PermissionState state;
+
+  /// Asks macOS, or opens the right System Settings pane.
+  final Future<void> Function() grant;
+}
+
+/// Reads every permission once. Reading never prompts.
+Future<List<PermissionInfo>> loadPermissions(AiSettings settings) async {
+  const feasibility = MethodChannel('voiceweave/feasibility');
+  const calendar = MethodChannel('voiceweave/calendar');
+  const detect = MethodChannel('voiceweave/meetingdetect');
+
+  Future<T?> call<T>(MethodChannel c, String m) async {
+    for (var i = 0; i < 10; i++) {
+      try {
+        return await c.invokeMethod<T>(m);
+      } on MissingPluginException {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      } on PlatformException {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  PermissionState from(bool? g) => g == null
+      ? PermissionState.unknown
+      : (g ? PermissionState.granted : PermissionState.missing);
+
+  Future<void> open(String pane) async {
+    final url = pane.startsWith('com.apple')
+        ? 'x-apple.systempreferences:$pane'
+        : 'x-apple.systempreferences:com.apple.preference.security?$pane';
+    await Process.run('open', [url]);
+  }
+
+  final mic = await call<Map<Object?, Object?>>(
+    feasibility,
+    'micPermissionStatus',
+  );
+  final ax = await call<Map<Object?, Object?>>(
+    feasibility,
+    'hotkeyPermissionStatus',
+  );
+  final cal = await call<String>(calendar, 'status');
+  final note = await call<String>(detect, 'notificationStatus');
+  return [
+    PermissionInfo(
+      'Microphone',
+      'Your voice in dictation and meetings',
+      from(mic == null ? null : mic['status'] == 'authorized'),
+      () async {
+        await call(feasibility, 'requestMicPermission');
+        await open('Privacy_Microphone');
+      },
+    ),
+    PermissionInfo(
+      'System audio',
+      'The other side of calls. macOS shows no status until first use',
+      settings.systemAudioVerified
+          ? PermissionState.granted
+          : PermissionState.unknown,
+      () => open('Privacy_AudioCapture'),
+    ),
+    PermissionInfo(
+      'Accessibility',
+      'Needed to paste at the cursor and read Fn',
+      from(ax == null ? null : ax['trusted'] == true),
+      () async {
+        await call(feasibility, 'requestAccessibilityPermission');
+        await open('Privacy_Accessibility');
+      },
+    ),
+    PermissionInfo(
+      'Calendar',
+      'Optional. Meeting titles and preparation',
+      from(cal == null ? null : cal == 'fullAccess'),
+      () async {
+        await call(calendar, 'requestAccess');
+        await open('Privacy_Calendars');
+      },
+    ),
+    PermissionInfo(
+      'Notifications',
+      'The "Record this meeting?" prompt',
+      from(
+        note == null ? null : (note == 'authorized' || note == 'provisional'),
+      ),
+      () => open('com.apple.Notifications-Settings.extension'),
+    ),
+  ];
+}
+
 class _Row {
   _Row(this.label, this.why, this.state, {this.pane, this.request});
 

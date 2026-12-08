@@ -137,7 +137,7 @@ class _InboxPageState extends State<InboxPage> {
                   : _collapsed.remove(meeting.id),
             ),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
               child: Row(
                 children: [
                   Icon(
@@ -192,6 +192,38 @@ class _InboxPageState extends State<InboxPage> {
 }
 
 /// Mine and Follow up, always visible beside the inbox and the meetings.
+/// "Dev will size…" shown as a bold owner then the task.
+Widget _railText(String text) {
+  final m = RegExp(
+    r'^([A-Z][\w.\-]*(?: [A-Z][\w.\-]*)?) (will|to|should) (.*)$',
+  ).firstMatch(text);
+  final style = const TextStyle(fontSize: 13, height: 1.3, color: ink);
+  if (m == null) {
+    return Text(
+      text,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+  }
+  var rest = m.group(3)!;
+  rest = rest[0].toUpperCase() + rest.substring(1);
+  return Text.rich(
+    TextSpan(
+      style: style,
+      children: [
+        TextSpan(
+          text: m.group(1),
+          style: const TextStyle(fontWeight: FontWeight.w700, color: accent),
+        ),
+        TextSpan(text: ' $rest'),
+      ],
+    ),
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+  );
+}
+
 class CommitmentsRail extends StatelessWidget {
   const CommitmentsRail({
     super.key,
@@ -275,20 +307,12 @@ class CommitmentsRail extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  e.item.text,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    height: 1.3,
-                                  ),
-                                ),
+                                _railText(e.item.text),
                                 if (e.item.dueAt != null)
                                   Text(
-                                    dueLabel(e.item.dueAt),
+                                    'due ${dueLabel(e.item.dueAt)}',
                                     style: const TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12,
                                       color: muted,
                                     ),
                                   ),
@@ -320,11 +344,12 @@ class CommitmentsRail extends StatelessWidget {
                 child: ListView(
                   children: [
                     const Padding(
-                      padding: EdgeInsets.only(bottom: 8),
+                      padding: EdgeInsets.only(bottom: 12),
                       child: Text(
-                        'Your commitments',
+                        'YOUR COMMITMENTS',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11,
+                          letterSpacing: .8,
                           fontWeight: FontWeight.w600,
                           color: muted,
                         ),

@@ -171,34 +171,13 @@ class _VocabularyPageState extends State<VocabularyPage> {
       children: [
         Expanded(
           flex: 6,
-          child: TextField(
-            controller: _heard,
-            decoration: const InputDecoration(
-              labelText: 'When it hears',
-              hintText: 'pria, prea  (separate spellings with commas)',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-            onSubmitted: (_) => _add(),
-          ),
+          child: _labelled('When it hears', _heard, 'pria, prea'),
         ),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: Icon(Icons.arrow_forward, color: muted),
         ),
-        Expanded(
-          flex: 5,
-          child: TextField(
-            controller: _write,
-            decoration: const InputDecoration(
-              labelText: 'Write',
-              hintText: 'Priya Raman',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-            onSubmitted: (_) => _add(),
-          ),
-        ),
+        Expanded(flex: 5, child: _labelled('write', _write, 'Priya Raman')),
         const SizedBox(width: 12),
         FilledButton.icon(
           icon: const Icon(Icons.add, size: 16),
@@ -208,6 +187,37 @@ class _VocabularyPageState extends State<VocabularyPage> {
       ],
     ),
   );
+
+  /// A bordered field with its label inside: "When it hears  pria, prea".
+  Widget _labelled(String label, TextEditingController c, String hint) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: line, width: 1.2),
+        ),
+        child: Row(
+          children: [
+            Text(label, style: const TextStyle(color: muted)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: c,
+                onSubmitted: (_) => _add(),
+                decoration: InputDecoration(
+                  hintText: hint,
+                  isDense: true,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                ),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      );
 
   List<String> _spellings(VocabularyTerm t) => [
     for (final s in (t.spokenForm ?? '').split(RegExp(r'[,;]')))
@@ -227,9 +237,9 @@ class _VocabularyPageState extends State<VocabularyPage> {
           child: Row(
             children: [
               Expanded(
-                flex: 3,
+                flex: 2,
                 child: Text(
-                  'WHEN IT HEARS',
+                  'WRITE AS',
                   style: TextStyle(
                     fontSize: 11,
                     letterSpacing: .8,
@@ -238,9 +248,9 @@ class _VocabularyPageState extends State<VocabularyPage> {
                 ),
               ),
               Expanded(
-                flex: 2,
+                flex: 3,
                 child: Text(
-                  'IT WRITES',
+                  'HEARD AS',
                   style: TextStyle(
                     fontSize: 11,
                     letterSpacing: .8,
@@ -269,6 +279,16 @@ class _VocabularyPageState extends State<VocabularyPage> {
             child: Row(
               children: [
                 Expanded(
+                  flex: 2,
+                  child: Text(
+                    t.term,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Expanded(
                   flex: 3,
                   child: Wrap(
                     spacing: 6,
@@ -296,16 +316,6 @@ class _VocabularyPageState extends State<VocabularyPage> {
                           style: TextStyle(fontSize: 12.5, color: muted),
                         ),
                     ],
-                  ),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Text(
-                    t.term,
-                    style: const TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w700,
-                    ),
                   ),
                 ),
                 IconButton(
@@ -376,7 +386,7 @@ class _VocabularyPageState extends State<VocabularyPage> {
   Widget _suggest(controller) {
     final sug = controller.suggestedTerms as List<String>;
     return _box(
-      title: 'Learned from your meetings',
+      title: 'Suggested from your meetings',
       child: sug.isEmpty
           ? const Text(
               'Names and terms that keep coming up will show here.',

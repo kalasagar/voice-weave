@@ -55,7 +55,9 @@ const builtInTemplates = <SummaryTemplate>[
     id: defaultTemplateId,
     name: 'General notes',
     instructions:
-        'Produce the sections "notes", "decisions" and "action_items".',
+        'Produce the sections "in_brief" (one or two sentences), '
+        '"key_points", "decisions", "action_items" and "open_questions". '
+        'Omit a section that has nothing substantive.',
   ),
   SummaryTemplate(
     id: 'problem',

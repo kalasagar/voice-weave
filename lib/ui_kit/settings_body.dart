@@ -2,9 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import '../core_app/app_services.dart';
 import '../core_app/debug_hooks.dart';
 import '../features/intelligence/ai_settings_card.dart';
+import '../features/intelligence/ai_settings.dart';
+import '../features/permissions/permissions_strip.dart';
 import 'ds.dart';
 
 /// Settings in sections: summaries and meetings, speech, and appearance with
@@ -19,7 +23,7 @@ class SettingsBody extends StatefulWidget {
 }
 
 class _SettingsBodyState extends State<SettingsBody> {
-  String _section = 'summaries';
+  String _section = 'general';
 
   void _fromHarness() {
     if (debugSettingsSection.value.isNotEmpty) {
@@ -40,8 +44,11 @@ class _SettingsBodyState extends State<SettingsBody> {
   }
 
   static const _sections = [
-    ('summaries', 'Summaries & meetings'),
+    ('general', 'General'),
+    ('summaries', 'Summaries'),
     ('speech', 'Speech'),
+    ('meetings', 'Meetings'),
+    ('permissions', 'Permissions'),
     ('privacy', 'Privacy & data'),
     ('appearance', 'Appearance & advanced'),
   ];
@@ -111,6 +118,24 @@ class _SettingsBodyState extends State<SettingsBody> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [_heading('Speech'), s.speechSettings(context)],
                 ),
+                'general' => _General(
+                  services: s,
+                  onGo: (id) => setState(() => _section = id),
+                ),
+                'meetings' => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _heading('Meetings'),
+                    _MeetingToggles(services: s),
+                  ],
+                ),
+                'permissions' => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _heading('Permissions'),
+                    _Permissions(settings: s.settings),
+                  ],
+                ),
                 'privacy' => Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [_heading('Privacy & data'), const _Privacy()],
@@ -118,10 +143,7 @@ class _SettingsBodyState extends State<SettingsBody> {
                 'appearance' => _Appearance(services: s),
                 _ => Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _heading('Summaries & meetings'),
-                    AiSettingsCard(s.settings),
-                  ],
+                  children: [_heading('Summaries'), AiSettingsCard(s.settings)],
                 ),
               },
             ),
@@ -436,4 +458,254 @@ class _Privacy extends StatelessWidget {
       ],
     ),
   );
+}
+
+Widget _sectionCard(String title, List<Widget> rows) => Container(
+  width: double.infinity,
+  margin: const EdgeInsets.only(bottom: 16),
+  decoration: BoxDecoration(
+    color: Colors.white,
+    borderRadius: BorderRadius.circular(12),
+    border: Border.all(color: line),
+  ),
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+        child: Text(
+          title.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 11,
+            letterSpacing: .8,
+            color: muted,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      ...rows,
+    ],
+  ),
+);
+
+Widget _row(String title, String? sub, Widget trailing) => Container(
+  decoration: const BoxDecoration(
+    border: Border(top: BorderSide(color: line)),
+  ),
+  padding: const EdgeInsets.fromLTRB(16, 9, 12, 9),
+  child: Row(
+    children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+            if (sub != null)
+              Text(sub, style: const TextStyle(fontSize: 12.5, color: muted)),
+          ],
+        ),
+      ),
+      trailing,
+    ],
+  ),
+);
+
+Widget _toggle(bool v, ValueChanged<bool> on) =>
+    Switch(value: v, onChanged: on);
+
+/// Settings home: the few choices that matter, as cards.
+class _General extends StatelessWidget {
+  const _General({required this.services, required this.onGo});
+
+  final AppServices services;
+  final void Function(String section) onGo;
+
+  @override
+  Widget build(BuildContext context) {
+    final st = services.settings;
+    return ListenableBuilder(
+      listenable: st,
+      builder: (context, _) {
+        final summaries = _sectionCard('Summaries', [
+          _row(
+            'Provider',
+            'Text only, after a one-time confirmation',
+            InkWell(
+              onTap: () => st.update(
+                provider: st.provider == AiProvider.copilot
+                    ? AiProvider.local
+                    : AiProvider.copilot,
+              ),
+              child: Pill(
+                st.provider == AiProvider.copilot
+                    ? 'GitHub Copilot'
+                    : 'Local model',
+              ),
+            ),
+          ),
+          _row(
+            'Template',
+            null,
+            InkWell(
+              onTap: () => onGo('summaries'),
+              child: Pill(st.template.name),
+            ),
+          ),
+          _row(
+            'Summarize automatically after a call',
+            null,
+            _toggle(
+              st.autoProcessMeetings,
+              (v) => st.update(autoProcessMeetings: v),
+            ),
+          ),
+        ]);
+        final speech = _sectionCard('Speech', [
+          _row(
+            'Model',
+            'Runs on this Mac',
+            InkWell(onTap: () => onGo('speech'), child: const Pill('Change')),
+          ),
+          _row(
+            'Tell speakers apart',
+            'Slower on long calls',
+            _toggle(
+              st.tellSpeakersApart,
+              (v) => st.update(tellSpeakersApart: v),
+            ),
+          ),
+        ]);
+        return LayoutBuilder(
+          builder: (context, c) {
+            final left = Column(children: [summaries, speech]);
+            final right = Column(
+              children: [
+                _MeetingToggles(services: services),
+                _Permissions(settings: st, compact: true),
+              ],
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'General',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                c.maxWidth > 820
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: left),
+                          const SizedBox(width: 18),
+                          Expanded(child: right),
+                        ],
+                      )
+                    : Column(children: [left, right]),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _MeetingToggles extends StatelessWidget {
+  const _MeetingToggles({required this.services});
+
+  final AppServices services;
+
+  @override
+  Widget build(BuildContext context) {
+    final st = services.settings;
+    return ListenableBuilder(
+      listenable: st,
+      builder: (context, _) => _sectionCard('Meetings', [
+        _row(
+          'Ask when a call starts',
+          'Shows "Record this meeting?" when a meeting app is in a call',
+          _toggle(st.detectMeetings, (v) => st.update(detectMeetings: v)),
+        ),
+        _row(
+          'Show the floating bar',
+          'Small control at the bottom of the screen',
+          _toggle(st.showFloater, (v) => st.update(showFloater: v)),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Permissions extends StatefulWidget {
+  const _Permissions({required this.settings, this.compact = false});
+
+  final AiSettings settings;
+  final bool compact;
+
+  @override
+  State<_Permissions> createState() => _PermissionsState();
+}
+
+class _PermissionsState extends State<_Permissions>
+    with WidgetsBindingObserver {
+  List<PermissionInfo> _rows = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  Future<void> _load() async {
+    final rows = await loadPermissions(widget.settings);
+    if (mounted) setState(() => _rows = rows);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _sectionCard('Permissions', [
+      if (_rows.isEmpty)
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('Checking…', style: TextStyle(color: muted)),
+        ),
+      for (final r in _rows)
+        _row(r.label, widget.compact ? null : r.why, switch (r.state) {
+          PermissionState.granted => const Pill(
+            'Granted',
+            color: green,
+            fill: Color(0x1F1B7F3B),
+          ),
+          PermissionState.missing => OutlinedButton(
+            onPressed: () async {
+              await r.grant();
+              await _load();
+            },
+            child: const Text('Grant'),
+          ),
+          PermissionState.unknown => OutlinedButton(
+            onPressed: () async {
+              await r.grant();
+              await _load();
+            },
+            child: const Text('Check'),
+          ),
+        }),
+    ]);
+  }
 }

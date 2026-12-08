@@ -49,6 +49,34 @@ class _MeetingDetailState extends State<MeetingDetail> {
     super.dispose();
   }
 
+  String _sub(DateTime started, List<dynamic> segments) {
+    final l = started.toLocal();
+    final now = DateTime.now();
+    final days = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).difference(DateTime(l.year, l.month, l.day)).inDays;
+    final day = days == 0
+        ? 'Today'
+        : days == 1
+        ? 'Yesterday'
+        : '${l.day}/${l.month}';
+    final hm =
+        '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+    final parts = <String>['$day $hm'];
+    if (segments.isNotEmpty) {
+      final secs = (segments.last.end as Duration).inSeconds;
+      parts.add(secs < 90 ? '$secs s' : '${(secs / 60).round()} min');
+      final who = <String>{
+        for (final g in segments)
+          if ((g.speaker ?? '').toString().isNotEmpty) g.speaker.toString(),
+      };
+      if (who.isNotEmpty && who.length <= 4) parts.add(who.join(', '));
+    }
+    return parts.join(' · ');
+  }
+
   void _syncNotes() {
     final memory = widget.services.memory;
     final open = memory.open;
@@ -73,9 +101,6 @@ class _MeetingDetailState extends State<MeetingDetail> {
           );
         }
         _syncNotes();
-        final when =
-            '${meeting.startedAt.toLocal().hour.toString().padLeft(2, '0')}:'
-            '${meeting.startedAt.toLocal().minute.toString().padLeft(2, '0')}';
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -88,21 +113,35 @@ class _MeetingDetailState extends State<MeetingDetail> {
                       icon: const Icon(Icons.arrow_back, size: 18),
                       onPressed: widget.onClose,
                     ),
-                  Expanded(
-                    child: Text(
-                      meeting.title == 'Meeting'
-                          ? 'Untitled meeting'
-                          : meeting.title,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                      ),
+                  Text(
+                    meeting.title == 'Meeting'
+                        ? 'Untitled meeting'
+                        : meeting.title,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  Text(
-                    when,
-                    style: const TextStyle(fontSize: 12, color: _muted),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      _tab == 3
+                          ? 'You and Them are separate tracks'
+                          : _sub(meeting.startedAt, s.memory.segments),
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12.5, color: _muted),
+                    ),
                   ),
+                  if (_tab == 3 && s.memory.segments.isNotEmpty)
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.copy, size: 14),
+                      label: const Text('Copy'),
+                      onPressed: () => Clipboard.setData(
+                        ClipboardData(
+                          text: transcriptAsText(s.memory.segments),
+                        ),
+                      ),
+                    ),
                   IconButton(
                     icon: const Icon(Icons.delete_outline, size: 18),
                     tooltip: 'Delete meeting',
@@ -261,20 +300,9 @@ class _MeetingDetailState extends State<MeetingDetail> {
         return Stack(
           children: [
             ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 8, 48, 16),
+              padding: const EdgeInsets.fromLTRB(16, 8, 24, 16),
               itemCount: segments.length,
               itemBuilder: (_, i) => TranscriptLine(segments[i]),
-            ),
-            Positioned(
-              right: 8,
-              top: 0,
-              child: IconButton(
-                icon: const Icon(Icons.copy, size: 16),
-                tooltip: 'Copy transcript',
-                onPressed: () => Clipboard.setData(
-                  ClipboardData(text: transcriptAsText(segments)),
-                ),
-              ),
             ),
           ],
         );

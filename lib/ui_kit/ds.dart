@@ -186,8 +186,8 @@ class CommitmentLine extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    item.text,
+                  Text.rich(
+                    _withOwner(item.text, muted_),
                     style: TextStyle(
                       fontSize: 14.5,
                       height: 1.35,
@@ -210,6 +210,22 @@ class CommitmentLine extends StatelessWidget {
           ...trailing,
         ],
       ),
+    );
+  }
+
+  /// "Maya will send…": the owner in bold accent, the rest as written.
+  TextSpan _withOwner(String text, bool dim) {
+    final m = RegExp(r'^([A-Z][\w.\-]*(?: [A-Z][\w.\-]*)?) (will|to|should) ')
+        .firstMatch(text);
+    if (m == null || dim) return TextSpan(text: text);
+    return TextSpan(
+      children: [
+        TextSpan(
+          text: m.group(1),
+          style: const TextStyle(fontWeight: FontWeight.w700, color: accent),
+        ),
+        TextSpan(text: text.substring(m.group(1)!.length)),
+      ],
     );
   }
 

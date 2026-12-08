@@ -255,33 +255,69 @@ class _SummaryText extends StatelessWidget {
       ),
       const SizedBox(height: 8),
     ];
+    final stamp = RegExp(r'\s*\[(\d\d:\d\d)\]\s*$');
     for (final line in lines.skip(1)) {
       if (line.trim().isEmpty) {
-        children.add(const SizedBox(height: 8));
+        children.add(const SizedBox(height: 4));
       } else if (line.startsWith('- ')) {
+        var body = line.substring(2);
+        final m = stamp.firstMatch(body);
+        if (m != null) body = body.substring(0, m.start);
         children.add(
           Padding(
-            padding: const EdgeInsets.only(bottom: 3),
-            child: SelectableText(
-              '•  ${line.substring(2)}',
-              style: const TextStyle(fontSize: 13.5, height: 1.4),
+            padding: const EdgeInsets.only(bottom: 7),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 1, right: 10, left: 4),
+                  child: Text('•', style: TextStyle(fontSize: 14.5)),
+                ),
+                Expanded(
+                  child: SelectableText.rich(
+                    TextSpan(
+                      style: const TextStyle(fontSize: 14.5, height: 1.5),
+                      children: [
+                        TextSpan(text: body),
+                        if (m != null)
+                          TextSpan(
+                            text: '   ${m.group(1)}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF1F5F64),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );
       } else if (line.endsWith(':')) {
-        final title = line.substring(0, line.length - 1);
+        final title = line.substring(0, line.length - 1).replaceAll('_', ' ');
         children.add(
           Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 4),
+            padding: const EdgeInsets.only(top: 14, bottom: 8),
             child: Text(
-              title[0].toUpperCase() + title.substring(1),
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              title.toUpperCase(),
+              style: const TextStyle(
+                fontSize: 11,
+                letterSpacing: .8,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF6B7780),
+              ),
             ),
           ),
         );
       } else {
         children.add(
-          SelectableText(line, style: const TextStyle(fontSize: 13.5)),
+          SelectableText(
+            line,
+            style: const TextStyle(fontSize: 14.5, height: 1.55),
+          ),
         );
       }
     }

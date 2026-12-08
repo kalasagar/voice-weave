@@ -70,8 +70,7 @@ class DictationPage extends StatelessWidget {
                     _hold(d, status),
                     const SizedBox(height: 16),
                     _steps(step),
-                    const SizedBox(height: 16),
-                    _styles(),
+
                     if (processing) ...[
                       const SizedBox(height: 16),
                       _card(
@@ -97,7 +96,13 @@ class DictationPage extends StatelessWidget {
                     ],
                   ],
                 );
-                final right = _history(d);
+                final right = Column(
+                  children: [
+                    _history(d),
+                    const SizedBox(height: 16),
+                    _styles(),
+                  ],
+                );
                 return wide
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,55 +155,64 @@ class DictationPage extends StatelessWidget {
   Widget _hold(DictationInfo d, String status) => _card(
     child: Column(
       children: [
+        const Text(
+          'HOLD TO TALK',
+          style: TextStyle(
+            fontSize: 11,
+            letterSpacing: .8,
+            color: muted,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: line, width: 1.6),
+          ),
+          child: const Text(
+            'fn',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+        ),
+        const SizedBox(height: 14),
+        _wave(true, dim: !d.active),
+        const SizedBox(height: 14),
+        const Text(
+          'Or tap Fn once to start and again to stop. Text is pasted where '
+          'your cursor is and copied.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12.5, color: muted, height: 1.4),
+        ),
+        const SizedBox(height: 12),
         Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 10,
-              height: 10,
+              width: 8,
+              height: 8,
               decoration: BoxDecoration(
                 color: d.active ? red : const Color(0xFF9AA5AE),
                 shape: BoxShape.circle,
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              status,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-            ),
-            const Spacer(),
-            OutlinedButton(
+            Text(status, style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(width: 12),
+            TextButton(
               onPressed: d.onToggle,
               child: Text(d.active ? 'Stop' : 'Start dictating'),
             ),
           ],
-        ),
-        const SizedBox(height: 18),
-        _wave(d.active),
-        const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: line, width: 1.5),
-          ),
-          child: const Text(
-            'fn',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'Hold to talk, or tap once to start and again to stop. The text is '
-          'pasted where your cursor is and copied.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: muted, height: 1.4),
         ),
       ],
     ),
   );
 
   /// A row of bars: coloured while listening, grey when idle.
-  Widget _wave(bool active) {
+  Widget _wave(bool active, {bool dim = false}) {
     const h = <double>[
       6.0,
       12,
@@ -231,13 +245,15 @@ class DictationPage extends StatelessWidget {
         for (final v in h)
           Container(
             width: 3,
-            height: active ? v : 4,
+            height: active ? v * 1.3 : 4,
             margin: const EdgeInsets.symmetric(horizontal: 1.5),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(2),
               gradient: active
-                  ? const LinearGradient(
-                      colors: [Color(0xFF12D9C0), Color(0xFF0B5CF0)],
+                  ? LinearGradient(
+                      colors: dim
+                          ? [const Color(0x8812D9C0), const Color(0x880B5CF0)]
+                          : [const Color(0xFF12D9C0), const Color(0xFF0B5CF0)],
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                     )

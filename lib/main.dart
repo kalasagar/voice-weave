@@ -569,6 +569,21 @@ class _MainAppState extends State<MainApp> {
               ], 'open');
             case 'section':
               debugSettingsSection.value = parts[1];
+            case 'resum':
+              {
+                final m = _memory!.meetings[int.parse(parts[1])];
+                await _autopilot!.rerun(
+                  meetingId: m.id,
+                  title: m.title,
+                  startedAt: m.startedAt,
+                  template: _aiSettings!.template,
+                );
+                await _memory!.openMeeting(
+                  meetingId: m.id,
+                  title: m.title,
+                  startedAt: m.startedAt,
+                );
+              }
             case 'setting':
               {
                 final st = _aiSettings!;
