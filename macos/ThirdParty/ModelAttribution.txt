@@ -1,0 +1,34 @@
+Native speech runtime
+
+FluidAudio: https://github.com/FluidInference/FluidAudio
+Included revision: 5be40c5efd544dfa8dcc6feea22c8068e5a10763.
+FluidAudio is distributed under Apache-2.0; its license and third-party
+notices are included separately.
+
+Parakeet Ultra speech model
+
+Parakeet Ultra is a post-trained model by Moondream based on NVIDIA's
+Parakeet TDT 0.6B v3. FluidInference converted the model to Core ML, including
+an int8 encoder. The upstream model card and the Core ML conversion card
+identify the license as Creative Commons Attribution 4.0 International.
+
+Moondream model: https://huggingface.co/moondream/parakeet-ultra
+FluidInference Core ML conversion: https://huggingface.co/FluidInference/parakeet-ultra-coreml
+NVIDIA base model: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+License: https://creativecommons.org/licenses/by/4.0/
+
+VoiceWeave copied existing local model assets without modifying their weights.
+All 22 local files match FluidInference's benchmarked revision
+95eaa59a39d4394f047a4dc5cce480388a60d1b6.
+
+Whisper large-v3 speech model
+
+OpenAI's Whisper large-v3 model card lists Apache-2.0. Argmax's WhisperKit
+Core ML model repository lists MIT. VoiceWeave uses an existing local model
+named openai_whisper-large-v3-v20240930_626MB imported from Vaani; the exact
+17 model files match the current Argmax repository's file hashes, and the
+three tokenizer files match OpenAI's current repository. The original source
+and import history of the local copies remain unverified.
+
+OpenAI model: https://huggingface.co/openai/whisper-large-v3
+Argmax Core ML repository: https://huggingface.co/argmaxinc/whisperkit-coreml
