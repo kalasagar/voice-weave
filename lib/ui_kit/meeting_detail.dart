@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core_app/app_services.dart';
 import '../core_app/debug_hooks.dart';
-import 'commitment_row.dart';
+import 'ds.dart';
 import '../features/intelligence/meeting_summary_tab.dart';
 import '../features/memory/meeting_deletion_panel.dart';
 import '../features/memory/transcript_page.dart';
@@ -211,7 +211,13 @@ class _MeetingDetailState extends State<MeetingDetail> {
                 ),
               ],
             ),
-            for (final e in mine) CommitmentRow(entry: e, board: s.board),
+            for (final e in mine)
+              CommitmentLine(
+                store: s.store,
+                board: s.board,
+                entry: e,
+                indent: 8,
+              ),
           ],
         );
       },

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core_app/app_services.dart';
@@ -9,18 +10,17 @@ import '../features/meeting_capture/meeting_capture_controller.dart';
 import '../features/meeting_capture/meeting_capture_view.dart';
 import '../features/meeting_detection/meeting_detection_banner.dart';
 import '../features/preparation/preparation_view.dart';
-import '../ui_kit/dictate_panel.dart';
-import '../ui_kit/meeting_detail.dart';
+import '../ui_kit/ds.dart';
 import '../ui_kit/settings_body.dart';
-import 'stack_list.dart';
+import 'dictation_page.dart';
+import 'inbox_page.dart';
+import 'keyboard_page.dart';
+import 'meetings_page.dart';
 import 'triage_list.dart';
+import 'vocabulary_page.dart';
 
-const _muted = Color(0xFF6B7780);
-const _accent = Color(0xFF1F5F64);
-
-/// "Stack": the first screen is the decisions waiting for you, one card per
-/// meeting. Meetings are the source behind a line and open in a drawer, or on
-/// their own page.
+/// Voice Weave's window: a slim icon rail, a top bar with search, the page,
+/// and (on the inbox and meetings) your commitments always in view.
 class StackApp extends StatefulWidget {
   const StackApp({super.key, required this.services, this.page});
 
@@ -33,14 +33,15 @@ class StackApp extends StatefulWidget {
 
 class _StackAppState extends State<StackApp> {
   String _page = 'inbox';
-  bool _drawer = false;
+  final _search = TextEditingController();
+  final _searchFocus = FocusNode();
 
   AppServices get s => widget.services;
 
   @override
   void initState() {
     super.initState();
-    final mem = widget.services.memory;
+    final mem = s.memory;
     if (!mem.meetingsLoaded && !mem.meetingsLoading) mem.loadInitialMeetings();
     widget.page?.addListener(_fromHarness);
     s.board.load();
@@ -51,19 +52,19 @@ class _StackAppState extends State<StackApp> {
   void dispose() {
     widget.page?.removeListener(_fromHarness);
     s.autopilot.removeListener(_onAutopilot);
+    _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
   void _fromHarness() {
     final name = widget.page!.value;
-    setState(() {
-      _page = switch (name) {
+    setState(
+      () => _page = switch (name) {
         'commitments' => 'inbox',
-        'meetings' => 'meetings',
         _ => name,
-      };
-      _drawer = false;
-    });
+      },
+    );
   }
 
   void _onAutopilot() {
@@ -76,145 +77,158 @@ class _StackAppState extends State<StackApp> {
       title: item.meeting.title,
       startedAt: item.meeting.startedAt,
     );
-    setState(() => _drawer = true);
+    setState(() => _page = 'meetings');
+  }
+
+  void _showStage(Stage stage) => setState(
+    () => _page = switch (stage) {
+      Stage.mine => 'mine',
+      Stage.followUp => 'followup',
+      Stage.rejected => 'rejected',
+      Stage.review => 'inbox',
+    },
+  );
+
+  void _runSearch(String q) {
+    if (q.trim().length < 2) return;
+    s.memory.search(q.trim());
+    setState(() => _page = 'search');
   }
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _rail(),
-        const VerticalDivider(),
-        Expanded(
-          child: Column(
-            children: [
-              _topStrip(),
-              Expanded(
-                child: Row(
-                  children: [
-                    Expanded(child: _content()),
-                    if (_drawer) ...[
-                      const VerticalDivider(),
-                      SizedBox(
-                        width: 560,
-                        child: MeetingDetail(
-                          services: s,
-                          onClose: () => setState(() => _drawer = false),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
+            _searchFocus.requestFocus(),
+      },
+      child: Row(
+        children: [
+          _rail(),
+          const VerticalDivider(),
+          Expanded(
+            child: Column(
+              children: [
+                _topBar(),
+                _strips(),
+                Expanded(child: _body()),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
+  // ----- rail -----
+
   Widget _rail() => ListenableBuilder(
-    listenable: s.board,
+    listenable: Listenable.merge([s.board, s.capture]),
     builder: (_, _) {
-      Widget item(
-        String id,
-        IconData icon,
-        String label, {
-        int? count,
-        Stage? stage,
-      }) {
-        final on = _page == id;
-        return InkWell(
-          onTap: () => setState(() {
-            _page = id;
-            _drawer = false;
-          }),
-          child: Container(
-            height: 36,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            color: on ? const Color(0xFFE4EFEF) : null,
-            child: Row(
-              children: [
-                Icon(icon, size: 17, color: on ? _accent : _muted),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: on ? FontWeight.w600 : FontWeight.w400,
-                      color: on ? _accent : const Color(0xFF1F2933),
+      Widget item(String id, IconData icon, String tip, {int badge = 0}) {
+        final on =
+            _page == id ||
+            (id == 'inbox' &&
+                const {'mine', 'followup', 'rejected'}.contains(_page)) ||
+            (id == 'meetings' && _page == 'search') ||
+            (id == 'dictate' && _page == 'keys');
+        return Tooltip(
+          message: tip,
+          preferBelow: false,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _page = id),
+            child: Container(
+              width: 44,
+              height: 44,
+              margin: const EdgeInsets.only(bottom: 6),
+              decoration: BoxDecoration(
+                color: on ? soft : null,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Icon(icon, size: 21, color: on ? accent : muted),
+                  if (badge > 0)
+                    Positioned(
+                      top: 4,
+                      right: 3,
+                      child: Container(
+                        constraints: const BoxConstraints(minWidth: 16),
+                        height: 16,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        decoration: BoxDecoration(
+                          color: red,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          '$badge',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                if (count != null && count > 0)
-                  Text(
-                    '$count',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: on ? _accent : _muted,
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         );
       }
 
+      final recording = s.capture.state.isActive;
       return Container(
-        width: 190,
+        width: 66,
         color: const Color(0xFFF1F3F4),
-        padding: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Column(
           children: [
+            Container(
+              width: 34,
+              height: 34,
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF12D9C0), Color(0xFF0B5CF0)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+            ),
             item(
               'inbox',
               Icons.inbox_outlined,
               'Inbox',
-              count: s.board.count(Stage.review),
+              badge: s.board.count(Stage.review),
             ),
-            item(
-              'mine',
-              Icons.person_outline,
-              'Mine',
-              count: s.board.count(Stage.mine),
-            ),
-            item(
-              'followup',
-              Icons.forward_to_inbox_outlined,
-              'Follow up',
-              count: s.board.count(Stage.followUp),
-            ),
-            item(
-              'rejected',
-              Icons.block,
-              'Rejected',
-              count: s.board.count(Stage.rejected),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Divider(),
-            ),
-            item('meetings', Icons.forum_outlined, 'Meetings'),
+            item('meetings', Icons.groups_outlined, 'Meetings'),
             item('dictate', Icons.mic_none, 'Dictation'),
+            item('vocab', Icons.menu_book_outlined, 'Vocabulary'),
             item('prepare', Icons.event_note_outlined, 'Prepare'),
             item('settings', Icons.tune, 'Settings'),
             const Spacer(),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: ListenableBuilder(
-                listenable: s.capture,
-                builder: (_, _) => FilledButton.icon(
-                  icon: Icon(
-                    s.capture.state.isActive
-                        ? Icons.stop
-                        : Icons.fiber_manual_record,
-                    size: 14,
+            Tooltip(
+              message: recording ? 'Stop recording' : 'Record this meeting',
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: s.toggleRecording,
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: const BoxDecoration(
+                    color: red,
+                    shape: BoxShape.circle,
                   ),
-                  label: Text(
-                    s.capture.state.isActive ? 'Stop recording' : 'Record',
+                  child: Icon(
+                    recording ? Icons.stop : Icons.fiber_manual_record,
+                    color: Colors.white,
+                    size: recording ? 22 : 18,
                   ),
-                  onPressed: s.toggleRecording,
                 ),
               ),
             ),
@@ -224,7 +238,74 @@ class _StackAppState extends State<StackApp> {
     },
   );
 
-  Widget _topStrip() => ListenableBuilder(
+  // ----- top bar and status strips -----
+
+  String get _title => switch (_page) {
+    'inbox' => 'Inbox',
+    'mine' => 'Mine',
+    'followup' => 'Follow up',
+    'rejected' => 'Rejected',
+    'meetings' || 'search' => 'Meetings',
+    'dictate' => 'Dictation',
+    'keys' => 'Keyboard',
+    'vocab' => 'Vocabulary',
+    'prepare' => 'Prepare',
+    _ => 'Settings',
+  };
+
+  Widget _topBar() => Container(
+    height: 52,
+    padding: const EdgeInsets.symmetric(horizontal: 20),
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: line)),
+    ),
+    child: Row(
+      children: [
+        SizedBox(
+          width: 150,
+          child: Text(
+            _title,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+        ),
+        Expanded(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: TextField(
+                controller: _search,
+                focusNode: _searchFocus,
+                onSubmitted: _runSearch,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: 'Search meetings, commitments, words',
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  suffixText: '⌘K',
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: line),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: line),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: accent, width: 1.5),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 150),
+      ],
+    ),
+  );
+
+  Widget _strips() => ListenableBuilder(
     listenable: Listenable.merge([s.autopilot, s.capture, s.detection]),
     builder: (_, _) {
       final stage = s.autopilot.status.stage;
@@ -246,7 +327,7 @@ class _StackAppState extends State<StackApp> {
             ),
           if (busy || stage == AutopilotStage.error)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              padding: const EdgeInsets.fromLTRB(26, 8, 26, 0),
               child: Row(
                 children: [
                   if (busy)
@@ -261,9 +342,7 @@ class _StackAppState extends State<StackApp> {
                       s.autopilot.status.message ?? '',
                       style: TextStyle(
                         fontSize: 12.5,
-                        color: stage == AutopilotStage.error
-                            ? const Color(0xFFB3261E)
-                            : _muted,
+                        color: stage == AutopilotStage.error ? red : muted,
                       ),
                     ),
                   ),
@@ -275,86 +354,53 @@ class _StackAppState extends State<StackApp> {
                 ],
               ),
             ),
-          if (_page == 'inbox' ||
-              _page == 'mine' ||
-              _page == 'followup' ||
-              _page == 'rejected')
-            _listHeader(),
         ],
       );
     },
   );
 
-  Widget _listHeader() => ListenableBuilder(
-    listenable: s.board,
-    builder: (_, _) => Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 12, 0),
-      child: Row(
-        children: [
-          Text(switch (_page) {
-            'mine' => 'Mine',
-            'followup' => 'Follow up',
-            'rejected' => 'Rejected',
-            _ => 'Inbox',
-          }, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-          const SizedBox(width: 12),
-          const Spacer(),
-          if (s.board.selected.isNotEmpty)
-            FilledButton.icon(
-              icon: const Icon(Icons.terminal, size: 15),
-              label: Text('Work on ${s.board.selected.length} with Copilot'),
-              onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                final problem = await s.board.workWithCopilot();
-                if (problem != null) {
-                  messenger.showSnackBar(SnackBar(content: Text(problem)));
-                }
-              },
-            ),
-          TextButton.icon(
-            icon: const Icon(Icons.manage_search, size: 16),
-            label: Text(s.board.scanning ? 'Scanning…' : 'Scan older'),
-            onPressed: s.board.scanning ? null : s.board.scan,
+  // ----- body -----
+
+  Widget _withRail(Widget child) => LayoutBuilder(
+    builder: (context, c) => Row(
+      children: [
+        Expanded(child: child),
+        if (c.maxWidth >= 1100) ...[
+          const VerticalDivider(),
+          CommitmentsRail(
+            services: s,
+            onOpenSource: _openSource,
+            onShowStage: _showStage,
           ),
         ],
-      ),
+      ],
     ),
   );
 
-  Widget _content() {
+  Widget _body() {
     switch (_page) {
       case 'mine':
-        return TriageList(
-          services: s,
-          stage: Stage.mine,
-          onOpenSource: _openSource,
-        );
+        return _listPage(Stage.mine);
       case 'followup':
-        return TriageList(
-          services: s,
-          stage: Stage.followUp,
-          onOpenSource: _openSource,
-        );
+        return _listPage(Stage.followUp);
       case 'rejected':
-        return TriageList(
-          services: s,
-          stage: Stage.rejected,
-          onOpenSource: _openSource,
-        );
+        return _listPage(Stage.rejected);
       case 'meetings':
-        return _meetings();
+        return _withRail(MeetingsPage(services: s));
+      case 'search':
+        return _searchResults();
       case 'dictate':
-        return DictatePanel(
-          status: s.dictation.status,
-          active: s.dictation.active,
-          autopilot: s.autopilot,
-          dictations: s.dictation.items,
-          onCopy: s.dictation.onCopy,
-          onToggle: s.dictation.onToggle,
+        return DictationPage(
+          services: s,
+          onShowKeyboard: () => setState(() => _page = 'keys'),
         );
+      case 'keys':
+        return KeyboardPage(onBack: () => setState(() => _page = 'dictate'));
+      case 'vocab':
+        return VocabularyPage(services: s);
       case 'prepare':
         return ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(26, 18, 26, 24),
           children: [
             CalendarConnectCard(s.calendar),
             SizedBox(height: 700, child: PreparationView(s.preparation)),
@@ -363,57 +409,92 @@ class _StackAppState extends State<StackApp> {
       case 'settings':
         return SettingsBody(services: s);
       default:
-        return StackList(services: s, onOpenSource: _openSource);
+        return _withRail(
+          InboxPage(
+            services: s,
+            onOpenSource: _openSource,
+            onShowRejected: () => setState(() => _page = 'rejected'),
+          ),
+        );
     }
   }
 
-  Widget _meetings() => ListenableBuilder(
-    listenable: Listenable.merge([s.memory, s.board]),
+  Widget _listPage(Stage stage) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 10, 12, 0),
+        child: Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.arrow_back, size: 18),
+              onPressed: () => setState(() => _page = 'inbox'),
+            ),
+            Text(
+              switch (stage) {
+                Stage.mine => 'Mine',
+                Stage.followUp => 'Follow up',
+                Stage.rejected => 'Rejected',
+                Stage.review => 'Inbox',
+              },
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+      Expanded(
+        child: TriageList(services: s, stage: stage, onOpenSource: _openSource),
+      ),
+    ],
+  );
+
+  Widget _searchResults() => ListenableBuilder(
+    listenable: s.memory,
     builder: (_, _) {
-      final rows = s.memory.meetings;
-      return Row(
+      final r = s.memory.searchResults;
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(26, 18, 26, 24),
         children: [
-          SizedBox(
-            width: 340,
-            child: ListView(
-              children: [
-                for (final m in rows)
-                  InkWell(
-                    onTap: () => s.memory.openMeeting(
-                      meetingId: m.id,
-                      title: m.title,
-                      startedAt: m.startedAt,
-                    ),
-                    child: Container(
-                      color: s.memory.open?.id == m.id
-                          ? const Color(0xFFE4EFEF)
-                          : null,
-                      padding: const EdgeInsets.fromLTRB(16, 9, 12, 9),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              m.title == 'Meeting'
-                                  ? 'Untitled meeting'
-                                  : m.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 13.5),
-                            ),
-                          ),
-                          Text(
-                            '${m.startedAt.toLocal().hour.toString().padLeft(2, '0')}:${m.startedAt.toLocal().minute.toString().padLeft(2, '0')}',
-                            style: const TextStyle(fontSize: 11, color: _muted),
-                          ),
-                        ],
+          Text(
+            s.memory.searching
+                ? 'Searching…'
+                : '${r.length} result${r.length == 1 ? '' : 's'} for “${s.memory.lastSearchQuery}”',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          for (final x in r)
+            InkWell(
+              onTap: () {
+                s.memory.openSearchResult(x);
+                setState(() => _page = 'meetings');
+              },
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: line),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${meetingTitle(x.meetingTitle)} · ${whenLabel(x.startedAt)}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: accent,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-              ],
+                    const SizedBox(height: 4),
+                    Text(
+                      '“${x.source.quote}”',
+                      style: const TextStyle(fontSize: 14, height: 1.4),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-          const VerticalDivider(),
-          Expanded(child: MeetingDetail(services: s)),
         ],
       );
     },

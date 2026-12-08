@@ -790,3 +790,14 @@ class _Panel extends StatelessWidget {
     );
   }
 }
+
+/// The per-app style list on its own, for screens that give vocabulary its
+/// own page.
+class AppStylesPanel extends StatelessWidget {
+  const AppStylesPanel({super.key, required this.controller});
+
+  final PersonalizationController controller;
+
+  @override
+  Widget build(BuildContext context) => _AppStyleTab(controller: controller);
+}

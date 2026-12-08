@@ -81,8 +81,12 @@ List<VocabularySuggestion> applyVocabulary(
     if (term.isEmpty) continue;
     // The term itself (fixing its casing) and, if the user gave one, the way
     // it tends to be mis-heard or spoken (replaced by the term).
-    final spoken = (entry.spokenForm ?? '').trim();
-    for (final needle in {term, if (spoken.isNotEmpty) spoken}) {
+    // Several mis-hearings can share one entry, separated by commas.
+    final spoken = [
+      for (final s in (entry.spokenForm ?? '').split(RegExp(r'[,;]')))
+        if (s.trim().isNotEmpty) s.trim(),
+    ];
+    for (final needle in {term, ...spoken}) {
       final lowerTerm = needle.toLowerCase();
       var searchStart = 0;
       while (searchStart <= lowerText.length) {

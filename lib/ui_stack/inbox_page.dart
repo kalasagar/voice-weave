@@ -1,0 +1,363 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../core_app/app_services.dart';
+import '../core_app/commitments_board.dart';
+import '../ui_kit/ds.dart';
+
+String meetingTitle(String t) => t == 'Meeting' ? 'Untitled meeting' : t;
+
+String whenLabel(DateTime d) {
+  final l = d.toLocal();
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(l.year, l.month, l.day);
+  final diff = today.difference(day).inDays;
+  final hm =
+      '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+  final name = diff == 0
+      ? 'Today'
+      : diff == 1
+      ? 'Yesterday'
+      : '${l.day}/${l.month}';
+  return '$name $hm';
+}
+
+/// The home screen: one card per meeting holding the commitments that still
+/// need a decision. The newest card starts open.
+class InboxPage extends StatefulWidget {
+  const InboxPage({
+    super.key,
+    required this.services,
+    required this.onOpenSource,
+    required this.onShowRejected,
+  });
+
+  final AppServices services;
+  final void Function(BoardItem item) onOpenSource;
+  final VoidCallback onShowRejected;
+
+  @override
+  State<InboxPage> createState() => _InboxPageState();
+}
+
+class _InboxPageState extends State<InboxPage> {
+  final _collapsed = <String>{};
+  bool _seeded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.services;
+    final board = s.board;
+    return ListenableBuilder(
+      listenable: board,
+      builder: (context, _) {
+        final groups = <String, List<BoardItem>>{};
+        for (final i in board.items) {
+          if (i.stage == Stage.review) {
+            groups.putIfAbsent(i.meeting.id, () => []).add(i);
+          }
+        }
+        if (!_seeded && groups.isNotEmpty) {
+          _seeded = true;
+          _collapsed.addAll(groups.keys.skip(1));
+        }
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(26, 18, 26, 24),
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                const Text(
+                  'Inbox',
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(width: 14),
+                const Expanded(
+                  child: Text(
+                    'Decide what to commit to. The rest is already done for you.',
+                    style: TextStyle(fontSize: 12.5, color: muted),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                TextButton(
+                  onPressed: widget.onShowRejected,
+                  child: Text('Rejected · ${board.count(Stage.rejected)}'),
+                ),
+                TextButton.icon(
+                  icon: const Icon(Icons.manage_search, size: 16),
+                  label: Text(board.scanning ? 'Scanning…' : 'Scan older'),
+                  onPressed: board.scanning ? null : board.scan,
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (groups.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 80),
+                child: Center(
+                  child: Text(
+                    board.loading
+                        ? 'Loading…'
+                        : 'Inbox zero. Nothing to decide.',
+                    style: const TextStyle(color: muted, fontSize: 15),
+                  ),
+                ),
+              ),
+            for (final g in groups.values) _card(g),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _card(List<BoardItem> group) {
+    final s = widget.services;
+    final meeting = group.first.meeting;
+    final open = !_collapsed.contains(meeting.id);
+    final proposed = [
+      for (final e in group)
+        if (e.item.status == 'proposed') e.item,
+    ];
+    final all = [for (final e in group) e.item];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          InkWell(
+            onTap: () => setState(
+              () => open
+                  ? _collapsed.add(meeting.id)
+                  : _collapsed.remove(meeting.id),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+              child: Row(
+                children: [
+                  Icon(
+                    open ? Icons.expand_more : Icons.chevron_right,
+                    size: 20,
+                    color: muted,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      meetingTitle(meeting.title),
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${whenLabel(meeting.startedAt)} · ${group.length} to review',
+                    style: const TextStyle(fontSize: 12.5, color: muted),
+                  ),
+                  const SizedBox(width: 8),
+                  if (proposed.isNotEmpty)
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(foregroundColor: green),
+                      onPressed: () => s.board.setStatusMany(proposed, 'open'),
+                      child: const Text('Accept all'),
+                    ),
+                  const SizedBox(width: 6),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(foregroundColor: red),
+                    onPressed: () => s.board.setStatusMany(all, 'dropped'),
+                    child: const Text('Reject all'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (open)
+            for (final e in group)
+              CommitmentLine(
+                store: s.store,
+                board: s.board,
+                entry: e,
+                onOpen: () => widget.onOpenSource(e),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Mine and Follow up, always visible beside the inbox and the meetings.
+class CommitmentsRail extends StatelessWidget {
+  const CommitmentsRail({
+    super.key,
+    required this.services,
+    required this.onOpenSource,
+    required this.onShowStage,
+  });
+
+  final AppServices services;
+  final void Function(BoardItem item) onOpenSource;
+  final void Function(Stage stage) onShowStage;
+
+  @override
+  Widget build(BuildContext context) {
+    final board = services.board;
+    return ListenableBuilder(
+      listenable: board,
+      builder: (context, _) {
+        Widget group(String title, Stage stage) {
+          final items = [
+            for (final i in board.items)
+              if (i.stage == stage && i.item.status != 'done') i,
+          ];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InkWell(
+                onTap: () => onShowStage(stage),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Text(
+                        title.toUpperCase(),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          letterSpacing: .8,
+                          color: muted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${items.length}',
+                        style: const TextStyle(fontSize: 12, color: muted),
+                      ),
+                      const Icon(Icons.chevron_right, size: 16, color: muted),
+                    ],
+                  ),
+                ),
+              ),
+              if (items.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 14),
+                  child: Text(
+                    'Nothing here.',
+                    style: TextStyle(fontSize: 12.5, color: muted),
+                  ),
+                ),
+              for (final e in items.take(6))
+                Container(
+                  decoration: const BoxDecoration(
+                    border: Border(top: BorderSide(color: line)),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 28,
+                        child: Checkbox(
+                          visualDensity: VisualDensity.compact,
+                          value: board.selected.contains(e.item.id),
+                          onChanged: (_) => board.toggle(e.item.id),
+                        ),
+                      ),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => onOpenSource(e),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  e.item.text,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    height: 1.3,
+                                  ),
+                                ),
+                                if (e.item.dueAt != null)
+                                  Text(
+                                    dueLabel(e.item.dueAt),
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: muted,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (items.length > 6)
+                TextButton(
+                  onPressed: () => onShowStage(stage),
+                  child: Text('See all ${items.length}'),
+                ),
+              const SizedBox(height: 10),
+            ],
+          );
+        }
+
+        return Container(
+          width: 300,
+          color: const Color(0xFFF1F3F4),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Your commitments',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: muted,
+                        ),
+                      ),
+                    ),
+                    group('Mine', Stage.mine),
+                    group('Follow up', Stage.followUp),
+                  ],
+                ),
+              ),
+              if (board.selected.isNotEmpty)
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.terminal, size: 15),
+                    label: Text(
+                      'Work on ${board.selected.length} with Copilot',
+                    ),
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      final problem = await board.workWithCopilot();
+                      if (problem != null) {
+                        messenger.showSnackBar(
+                          SnackBar(content: Text(problem)),
+                        );
+                      }
+                    },
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

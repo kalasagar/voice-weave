@@ -108,6 +108,28 @@ class CommitmentsBoard extends ChangeNotifier {
     await load();
   }
 
+  /// Sets the same status on several items and reloads once, so "Accept all"
+  /// costs one refresh instead of one per line.
+  Future<void> setStatusMany(List<FollowUpItem> targets, String status) async {
+    for (final item in targets) {
+      try {
+        await _store.updateFollowUpItem(
+          id: item.id,
+          expectedVersion: item.version,
+          text: item.text,
+          status: status,
+          owner: item.owner,
+          dueAt: item.dueAt,
+          updatedAt: DateTime.now().toUtc(),
+        );
+      } catch (_) {
+        error = 'Some items could not be updated. Reloaded.';
+      }
+    }
+    loading = false;
+    await load();
+  }
+
   void toggle(String id) {
     if (!selected.remove(id)) selected.add(id);
     notifyListeners();

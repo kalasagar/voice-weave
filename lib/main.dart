@@ -532,6 +532,30 @@ class _MainAppState extends State<MainApp> {
               );
             case 'dictate':
               unawaited(_dictationAction());
+            case 'vocabseed':
+              for (final v in const [
+                ('pria, prea, pree ya', 'Priya Raman'),
+                ('sequel cipher, sql cipher', 'SQLCipher'),
+                ('voice wave, voice we\'ve', 'Voice Weave'),
+                ('queue four, Q four', 'Q4'),
+              ]) {
+                await _personalization!.addVocabularyTerm(
+                  term: v.$2,
+                  spokenForm: v.$1,
+                );
+              }
+            case 'stat':
+              {
+                final i = _commitmentsBoard!.items[int.parse(parts[1])];
+                await _commitmentsBoard!.setStatus(i.item, parts[2]);
+              }
+            case 'acceptall':
+              await _commitmentsBoard!.setStatusMany([
+                for (final i in _commitmentsBoard!.items)
+                  if (i.item.status == 'proposed' &&
+                      i.meeting.id == parts[1])
+                    i.item,
+              ], 'open');
             case 'detect':
               _detection?.debugSimulateDetected(parts.sublist(1).join(' '));
             case 'mocktitles':

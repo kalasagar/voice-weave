@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../storage/encrypted_meeting_store.dart';
 
 import '../../core_app/commitments_board.dart';
-import '../../ui_kit/commitment_row.dart';
 import '../automation/meeting_autopilot.dart';
 import 'meeting_prefs.dart';
 import '../memory/memory_controller.dart';
@@ -128,11 +127,6 @@ class _MeetingSummaryTabState extends State<MeetingSummaryTab> {
         final working =
             stage == AutopilotStage.summarizing ||
             stage == AutopilotStage.transcribing;
-        final mine = board.items
-            .where(
-              (i) => i.meeting.id == meetingId && i.stage != Stage.rejected,
-            )
-            .toList();
         return SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -224,21 +218,6 @@ class _MeetingSummaryTabState extends State<MeetingSummaryTab> {
                         v.trim().isEmpty ? null : _redo(instruction: v),
                   ),
                 ),
-              ],
-              if (mine.isNotEmpty) ...[
-                const SizedBox(height: 18),
-                const Text(
-                  'Commitments',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                for (final entry in mine)
-                  CommitmentRow(
-                    key: ValueKey(entry.item.id),
-                    entry: entry,
-                    board: board,
-                    selectable: false,
-                  ),
               ],
             ],
           ),
