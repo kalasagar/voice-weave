@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core_app/app_services.dart';
+import '../core_app/debug_hooks.dart';
+import '../features/personalization/personalization_controller.dart';
 import '../features/personalization/personalization_view.dart';
 import '../features/personalization/vocabulary_apply.dart';
 import '../storage/encrypted_meeting_store.dart';
@@ -20,10 +22,12 @@ class VocabularyPage extends StatefulWidget {
 class _VocabularyPageState extends State<VocabularyPage> {
   final _heard = TextEditingController();
   final _write = TextEditingController();
-  final _try = TextEditingController(
-    text: 'pria asked about sequel cipher for queue four',
-  );
+  final _try = TextEditingController();
   bool _styles = false;
+  String? _open;
+  final _dismissed = <String>{};
+  final _sugHeard = TextEditingController();
+  final _sugWrite = TextEditingController();
 
   @override
   void initState() {
@@ -31,13 +35,29 @@ class _VocabularyPageState extends State<VocabularyPage> {
     final c = widget.services.personalization;
     c.loadVocabularyFirstPage();
     c.loadSuggestions();
+    debugOpenSuggestion.addListener(_fromHarness);
+  }
+
+  void _fromHarness() {
+    final groups = widget.services.personalization.suggestionGroups;
+    final i = debugOpenSuggestion.value;
+    if (i < 0 || i >= groups.length) return;
+    final g = groups[i];
+    setState(() {
+      _open = g.key;
+      _sugWrite.text = g.primary;
+      _sugHeard.text = g.variants.skip(1).map((e) => e.key).join(', ');
+    });
   }
 
   @override
   void dispose() {
+    debugOpenSuggestion.removeListener(_fromHarness);
     _heard.dispose();
     _write.dispose();
     _try.dispose();
+    _sugHeard.dispose();
+    _sugWrite.dispose();
     super.dispose();
   }
 
@@ -364,6 +384,7 @@ class _VocabularyPageState extends State<VocabularyPage> {
             controller: _try,
             maxLines: 2,
             decoration: const InputDecoration(
+              hintText: 'e.g. pria asked about sequel cipher',
               isDense: true,
               border: OutlineInputBorder(),
             ),
@@ -372,66 +393,161 @@ class _VocabularyPageState extends State<VocabularyPage> {
           const SizedBox(height: 10),
           const Text('Becomes', style: TextStyle(fontSize: 12, color: muted)),
           const SizedBox(height: 4),
-          Text.rich(
-            TextSpan(
-              style: const TextStyle(fontSize: 14.5, height: 1.5, color: ink),
-              children: spans,
+          if (text.trim().isEmpty)
+            const Text(
+              'Type or paste a sentence above to see your words applied.',
+              style: TextStyle(fontSize: 13.5, color: muted),
+            )
+          else
+            Text.rich(
+              TextSpan(
+                style: const TextStyle(fontSize: 14.5, height: 1.5, color: ink),
+                children: spans,
+              ),
             ),
-          ),
         ],
       ),
     );
   }
 
   Widget _suggest(controller) {
-    final sug = controller.suggestedTerms as List<String>;
+    final groups = [
+      for (final g in controller.suggestionGroups as List<SuggestionGroup>)
+        if (!_dismissed.contains(g.key)) g,
+    ];
     return _box(
       title: 'Suggested from your meetings',
-      child: sug.isEmpty
+      child: groups.isEmpty
           ? const Text(
-              'Names and terms that keep coming up will show here.',
-              style: TextStyle(color: muted, fontSize: 13),
+              'When a name or term keeps coming up, or is heard in more than '
+              'one way, it shows here for you to confirm.',
+              style: TextStyle(color: muted, fontSize: 13, height: 1.4),
             )
           : Column(
               children: [
-                for (final w in sug.take(8))
-                  Container(
-                    decoration: const BoxDecoration(
-                      border: Border(top: BorderSide(color: line)),
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                w,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const Text(
-                                'keeps coming up in your meetings',
-                                style: TextStyle(fontSize: 12, color: muted),
-                              ),
-                            ],
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.add, size: 14),
-                          label: const Text('Add'),
-                          onPressed: () async {
-                            await controller.addVocabularyTerm(term: w);
-                            await controller.loadSuggestions();
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
+                for (final g in groups.take(6)) _suggestion(controller, g),
               ],
             ),
+    );
+  }
+
+  Widget _suggestion(controller, SuggestionGroup g) {
+    final open = _open == g.key;
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: line)),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() {
+              if (open) {
+                _open = null;
+                return;
+              }
+              _open = g.key;
+              _sugWrite.text = g.primary;
+              _sugHeard.text = g.variants.skip(1).map((e) => e.key).join(', ');
+            }),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        g.isSameThing
+                            ? g.variants.map((v) => v.key).join('  ·  ')
+                            : g.primary,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        g.isSameThing
+                            ? 'Heard ${g.variants.length} ways, ${g.total} times. Same one?'
+                            : 'Heard ${g.total} times in your meetings',
+                        style: const TextStyle(fontSize: 12, color: muted),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  open ? Icons.expand_less : Icons.chevron_right,
+                  size: 20,
+                  color: muted,
+                ),
+              ],
+            ),
+          ),
+          if (open) ...[
+            const SizedBox(height: 10),
+            if (g.quote.isNotEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F3F5),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '“${g.quote}”  ·  ${g.meeting == 'Meeting' ? 'Untitled meeting' : g.meeting}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontStyle: FontStyle.italic,
+                    color: muted,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _sugHeard,
+              decoration: const InputDecoration(
+                labelText: 'When it hears',
+                hintText: 'pria, prea',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _sugWrite,
+              decoration: const InputDecoration(
+                labelText: 'Always write',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                FilledButton(
+                  onPressed: () async {
+                    final ok = await controller.addVocabularyTerm(
+                      term: _sugWrite.text,
+                      spokenForm: _sugHeard.text,
+                    );
+                    if (ok) {
+                      setState(() => _open = null);
+                      await controller.loadSuggestions();
+                    }
+                  },
+                  child: const Text('Save'),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _dismissed.add(g.key);
+                    _open = null;
+                  }),
+                  child: Text(g.isSameThing ? 'Not the same' : 'Skip'),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

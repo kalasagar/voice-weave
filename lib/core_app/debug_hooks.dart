@@ -6,3 +6,6 @@ final debugMeetingTab = ValueNotifier<int>(0);
 
 /// Harness only: which Settings section to show.
 final debugSettingsSection = ValueNotifier<String>('');
+
+/// Harness only: index of the vocabulary suggestion to open (-1 none).
+final debugOpenSuggestion = ValueNotifier<int>(-1);

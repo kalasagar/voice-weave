@@ -127,55 +127,85 @@ class _MeetingSummaryTabState extends State<MeetingSummaryTab> {
         final working =
             stage == AutopilotStage.summarizing ||
             stage == AutopilotStage.transcribing;
+        const accent = Color(0xFF1F5F64);
+        const muted = Color(0xFF6B7780);
+        final templateName = _template.name;
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  if (working)
-                    Text(
-                      autopilot.status.message ?? 'Working…',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF6B7780),
+                  if (working) ...[
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        autopilot.status.message ?? 'Working…',
+                        style: const TextStyle(fontSize: 12.5, color: muted),
                       ),
                     ),
+                  ],
                   const Spacer(),
                   if (memory.segments.isEmpty)
                     TextButton(
                       onPressed: working ? null : _retryAll,
                       child: const Text('Retry transcript'),
                     ),
-                  DropdownButton<String>(
-                    value: settings.templates.any((t) => t.id == _template.id)
-                        ? _template.id
-                        : settings.templates.first.id,
-                    isDense: true,
-                    underline: const SizedBox.shrink(),
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: Color(0xFF1F5F64),
-                    ),
-                    items: [
+                  PopupMenuButton<String>(
+                    enabled: !working,
+                    tooltip: 'Summary template',
+                    onSelected: (id) async {
+                      setState(() => _templateId = id);
+                      await MeetingPrefs.setTemplate(meetingId, id);
+                    },
+                    itemBuilder: (_) => [
                       for (final t in settings.templates)
-                        DropdownMenuItem(value: t.id, child: Text(t.name)),
+                        PopupMenuItem(value: t.id, child: Text(t.name)),
                     ],
-                    onChanged: working
-                        ? null
-                        : (id) async {
-                            if (id == null) return;
-                            setState(() => _templateId = id);
-                            await MeetingPrefs.setTemplate(meetingId, id);
-                          },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE0EEEE),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Template: $templateName',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: accent,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          const Icon(
+                            Icons.expand_more,
+                            size: 16,
+                            color: accent,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  TextButton(
+                  const SizedBox(width: 8),
+                  OutlinedButton(
                     onPressed: working ? null : () => _redo(),
-                    child: Text(summary == null ? 'Retry' : 'Redo'),
+                    child: Text(summary == null ? 'Write summary' : 'Redo'),
                   ),
                 ],
               ),
+              const SizedBox(height: 8),
               if (summary == null && memory.segments.isEmpty && !working)
                 FutureBuilder<String>(
                   future: _whyNoTranscript(),
@@ -185,37 +215,46 @@ class _MeetingSummaryTabState extends State<MeetingSummaryTab> {
                   ),
                 )
               else if (summary == null)
-                Text(
-                  working ? 'Writing the summary…' : 'No summary yet.',
-                  style: const TextStyle(color: Color(0xFF6B7780)),
-                )
+                _noSummary(working)
               else
                 _SummaryText(summary),
               if (summary != null) ...[
-                const SizedBox(height: 14),
-                SizedBox(
-                  height: 34,
-                  child: TextField(
-                    controller: _instruction,
-                    enabled: !working,
-                    style: const TextStyle(fontSize: 13),
-                    decoration: InputDecoration(
-                      hintText: 'Tell it what to change, e.g. "shorter, only decisions"',
-                      isDense: true,
-                      suffixIcon: IconButton(
-                        icon: const Icon(Icons.arrow_upward, size: 16),
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.only(left: 14, right: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE6E9EC)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _instruction,
+                          enabled: !working,
+                          style: const TextStyle(fontSize: 14),
+                          decoration: const InputDecoration(
+                            hintText: 'Tell it what to change, e.g. “shorter, only decisions”',
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(vertical: 13),
+                          ),
+                          onChanged: (_) => setState(() {}),
+                          onSubmitted: (v) =>
+                              v.trim().isEmpty ? null : _redo(instruction: v),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.arrow_upward, size: 18),
                         tooltip: 'Refine the summary',
                         onPressed: working || _instruction.text.trim().isEmpty
                             ? null
                             : () => _redo(instruction: _instruction.text),
                       ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (v) =>
-                        v.trim().isEmpty ? null : _redo(instruction: v),
+                    ],
                   ),
                 ),
               ],
@@ -225,6 +264,41 @@ class _MeetingSummaryTabState extends State<MeetingSummaryTab> {
       },
     );
   }
+
+  /// No summary yet: explain, and offer the one action.
+  Widget _noSummary(bool working) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(top: 18),
+    padding: const EdgeInsets.all(26),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: const Color(0xFFE6E9EC)),
+    ),
+    child: Column(
+      children: [
+        const Icon(Icons.auto_awesome, size: 30, color: Color(0xFF1F5F64)),
+        const SizedBox(height: 10),
+        Text(
+          working ? 'Writing the summary…' : 'No summary yet',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'A short summary with decisions and action items is written from the transcript.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Color(0xFF6B7780), height: 1.4),
+        ),
+        if (!working) ...[
+          const SizedBox(height: 14),
+          FilledButton(
+            onPressed: () => _redo(),
+            child: const Text('Write summary'),
+          ),
+        ],
+      ],
+    ),
+  );
 }
 
 /// Renders a stored summary block without its raw header: a small muted
@@ -256,13 +330,28 @@ class _SummaryText extends StatelessWidget {
       const SizedBox(height: 8),
     ];
     final stamp = RegExp(r'\s*\[(\d\d:\d\d)\]\s*$');
+    var inBrief = false;
     for (final line in lines.skip(1)) {
       if (line.trim().isEmpty) {
         children.add(const SizedBox(height: 4));
+      } else if (inBrief && line.startsWith('- ')) {
+        var body = line.substring(2);
+        final m = stamp.firstMatch(body);
+        if (m != null) body = body.substring(0, m.start);
+        children.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: SelectableText(
+              body,
+              style: const TextStyle(fontSize: 15, height: 1.55),
+            ),
+          ),
+        );
       } else if (line.startsWith('- ')) {
         var body = line.substring(2);
         final m = stamp.firstMatch(body);
         if (m != null) body = body.substring(0, m.start);
+        body = body.replaceFirst(RegExp(r'^(- )?\[[ xX]\]\s*'), '');
         children.add(
           Padding(
             padding: const EdgeInsets.only(bottom: 7),
@@ -298,6 +387,7 @@ class _SummaryText extends StatelessWidget {
         );
       } else if (line.endsWith(':')) {
         final title = line.substring(0, line.length - 1).replaceAll('_', ' ');
+        inBrief = title.toLowerCase() == 'in brief';
         children.add(
           Padding(
             padding: const EdgeInsets.only(top: 14, bottom: 8),

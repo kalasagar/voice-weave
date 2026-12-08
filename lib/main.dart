@@ -10,6 +10,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/meeting.dart';
 import 'core/audio.dart';
 import 'dictation/dictation_flow.dart';
 import 'features/calendar/eventkit_calendar_source.dart';
@@ -584,6 +585,47 @@ class _MainAppState extends State<MainApp> {
                   startedAt: m.startedAt,
                 );
               }
+            case 'sugseed':
+              {
+                const lines = [
+                  'Thanks for joining. Priya, can you start with the budget?',
+                  'Sure. Pria will share the numbers after the call.',
+                  'Great, Priya mentioned the Q4 plan with Lumen Health too.',
+                  'Prea said Lumen Health wants an update on Friday.',
+                  'Okay, Priya will send it, and Lumen Health gets a call.',
+                ];
+                await _store!.createMeeting(
+                  id: 'mock-sug',
+                  title: 'Budget sync',
+                  startedAt: DateTime.now().subtract(const Duration(hours: 5)),
+                );
+                await _store!.appendTranscriptRevision(
+                  meetingId: 'mock-sug',
+                  revisionId: 'mock-sug-rev',
+                  modelId: 'mock',
+                  createdAt: DateTime.now(),
+                  segments: [
+                    for (final (i, l) in lines.indexed)
+                      TranscriptSegment(
+                        id: 'sug-$i',
+                        text: l,
+                        start: Duration(seconds: i * 6),
+                        end: Duration(seconds: i * 6 + 5),
+                        speaker: i.isEven ? 'Them' : 'You',
+                      ),
+                  ],
+                );
+                await _memory!.refreshMeetings();
+              }
+            case 'clearinbox':
+              await _commitmentsBoard!.setStatusMany([
+                for (final i in _commitmentsBoard!.items)
+                  if (i.item.status == 'proposed') i.item,
+              ], 'dropped');
+            case 'sugopen':
+              debugOpenSuggestion.value = int.parse(parts[1]);
+            case 'sugload':
+              await _personalization!.loadSuggestions();
             case 'setting':
               {
                 final st = _aiSettings!;

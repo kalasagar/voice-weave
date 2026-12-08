@@ -271,6 +271,15 @@ class EncryptedMeetingStore {
       await lock.lock(FileLock.exclusive);
       final exists = await File(databasePath).exists();
       String? key;
+      if (_mock) {
+        // Mock-data builds hold only invented content, so the key is a fixed
+        // value and never touches the Keychain (no password prompts).
+        key = '6d6f636b2d64617461'.padRight(64, '0');
+        await Isolate.run(
+          () => _initializeDatabase(databasePath, key!, isNew: !exists),
+        );
+        return EncryptedMeetingStore._(databasePath, key);
+      }
       try {
         key = await _secureStorage.read(key: _keyName);
       } catch (_) {

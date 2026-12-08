@@ -103,6 +103,30 @@ class AppStyleListState {
 /// entry, and a version conflict reports the store's message, which names
 /// the next action (refresh), while leaving the caller's in-progress edit
 /// untouched, since this controller never holds unsaved edit text itself.
+/// Names that keep coming up in meetings, grouped when they are spelled or
+/// heard differently ("Priya", "Pria"), so the user can say they are one
+/// thing and how to write it.
+@immutable
+class SuggestionGroup {
+  const SuggestionGroup({
+    required this.variants,
+    required this.quote,
+    required this.meeting,
+  });
+
+  /// Each spelling that was heard, with how often. Most frequent first.
+  final List<MapEntry<String, int>> variants;
+
+  /// One sentence the most frequent spelling appeared in.
+  final String quote;
+  final String meeting;
+
+  String get primary => variants.first.key;
+  int get total => variants.fold(0, (a, e) => a + e.value);
+  bool get isSameThing => variants.length > 1;
+  String get key => variants.map((e) => e.key).join('|');
+}
+
 class PersonalizationController extends ChangeNotifier {
   PersonalizationController({required EncryptedMeetingStore store})
     // ignore: prefer_initializing_formals
@@ -158,50 +182,244 @@ class PersonalizationController extends ChangeNotifier {
 
   static final _word = RegExp(r"[A-Za-z][A-Za-z0-9]{2,}");
 
+  List<SuggestionGroup> _groups = const [];
+  List<SuggestionGroup> get suggestionGroups => _groups;
+
   Future<void> loadSuggestions() async {
     try {
       final page = await _store.listMeetings(limit: 10);
       final counts = <String, int>{};
+      final quotes = <String, (String, String)>{};
       for (final meeting in page.meetings) {
         final revision = await _store.readCurrentTranscript(meeting.id);
         if (revision == null) continue;
         for (final segment in revision.segments) {
+          final before = counts.keys.toSet();
           _countCandidates(segment.text, counts);
+          for (final w in counts.keys) {
+            if (!before.contains(w)) quotes[w] = (segment.text, meeting.title);
+          }
         }
       }
-      final known = {for (final t in _vocabulary.terms) t.term.toLowerCase()};
-      final ranked =
+      final known = <String>{};
+      for (final v in _vocabulary.terms) {
+        known.add(v.term.toLowerCase());
+        for (final s in (v.spokenForm ?? '').split(RegExp(r'[,;]'))) {
+          if (s.trim().isNotEmpty) known.add(s.trim().toLowerCase());
+        }
+      }
+      final words =
           counts.entries
-              .where(
-                (e) => e.value >= 2 && !known.contains(e.key.toLowerCase()),
-              )
+              .where((e) => !known.contains(e.key.toLowerCase()))
               .toList()
             ..sort((a, b) => b.value.compareTo(a.value));
-      _suggested = [for (final e in ranked.take(12)) e.key];
+      final clusters = <List<MapEntry<String, int>>>[];
+      for (final w in words) {
+        final home = clusters.where(
+          (c) => c.any((m) => _soundsAlike(m.key, w.key)),
+        );
+        if (home.isEmpty) {
+          clusters.add([w]);
+        } else {
+          home.first.add(w);
+        }
+      }
+      final groups = <SuggestionGroup>[
+        for (final c in clusters)
+          if (c.length > 1 || c.first.value >= 2)
+            SuggestionGroup(
+              variants: c,
+              quote: quotes[c.first.key]?.$1 ?? '',
+              meeting: quotes[c.first.key]?.$2 ?? '',
+            ),
+      ];
+      groups.sort((a, b) {
+        final s = (b.isSameThing ? 1 : 0) - (a.isSameThing ? 1 : 0);
+        return s != 0 ? s : b.total.compareTo(a.total);
+      });
+      _groups = groups.take(8).toList();
+      _suggested = [for (final g in _groups) g.primary];
       notifyListeners();
     } catch (_) {
       // Suggestions are optional; the list simply stays as it was.
     }
   }
 
-  /// Acronyms, CamelCase words and capitalised words that are not at the
-  /// start of a sentence: the shapes names and product terms take.
+  /// Rough "same name, spelled differently": same first letter, similar
+  /// length, and a small edit distance or the same consonant skeleton.
+  static bool _soundsAlike(String a, String b) {
+    final x = a.toLowerCase();
+    final y = b.toLowerCase();
+    if (x == y || x.isEmpty || y.isEmpty || x[0] != y[0]) return false;
+    if ((x.length - y.length).abs() > 2 || x.length < 4 || y.length < 4) {
+      return false;
+    }
+    String skeleton(String s) => s
+        .replaceAll('ph', 'f')
+        .replaceAll(RegExp(r'[aeiouyhw]'), '')
+        .replaceAllMapped(RegExp(r'(.)\1+'), (m) => m.group(1)!);
+    if (skeleton(x).length >= 2 && skeleton(x) == skeleton(y)) return true;
+    return _distance(x, y) <= 2;
+  }
+
+  static int _distance(String a, String b) {
+    var prev = List<int>.generate(b.length + 1, (i) => i);
+    for (var i = 1; i <= a.length; i++) {
+      final cur = <int>[i];
+      for (var j = 1; j <= b.length; j++) {
+        cur.add(
+          [
+            prev[j] + 1,
+            cur[j - 1] + 1,
+            prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1),
+          ].reduce((p, q) => p < q ? p : q),
+        );
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+
+  static const _notNames = {
+    'the',
+    'and',
+    'but',
+    'that',
+    'this',
+    'okay',
+    'thanks',
+    'thank',
+    'good',
+    'great',
+    'sure',
+    'yes',
+    'yeah',
+    'not',
+    'now',
+    'then',
+    'here',
+    'there',
+    'what',
+    'when',
+    'where',
+    'why',
+    'how',
+    'who',
+    'one',
+    'two',
+    'let',
+    'lets',
+    'can',
+    'could',
+    'would',
+    'should',
+    'will',
+    'just',
+    'also',
+    'well',
+    'right',
+    'agreed',
+    'monday',
+    'tuesday',
+    'wednesday',
+    'thursday',
+    'friday',
+    'saturday',
+    'sunday',
+    'january',
+    'february',
+    'march',
+    'april',
+    'june',
+    'july',
+    'august',
+    'september',
+    'october',
+    'november',
+    'december',
+    'today',
+    'tomorrow',
+    'yesterday',
+    'next',
+    'last',
+    'first',
+    'sorry',
+    'please',
+    'hello',
+    'welcome',
+    'quick',
+    'engineering',
+    'maybe',
+    'actually',
+    'anyway',
+    'so',
+    'if',
+    'on',
+    'in',
+    'for',
+    'to',
+    'we',
+    'you',
+    'they',
+    'it',
+    'he',
+    'she',
+    'i',
+    'my',
+    'our',
+    'your',
+    'their',
+    'its',
+    'all',
+    'any',
+    'some',
+    'no',
+    'do',
+  };
+
+  /// Names, acronyms and CamelCase words, plus runs of capitalised words
+  /// ("Lumen Health"). A capitalised word at the start of a sentence only
+  /// counts when it is never written in lower case and is not a common word.
   static void _countCandidates(String text, Map<String, int> counts) {
-    var previousEndsSentence = true;
+    final lower = {for (final m in _word.allMatches(text)) m.group(0)!}
+      ..removeWhere((w) => w[0] != w[0].toLowerCase());
+    var startsSentence = true;
     var last = 0;
+    final run = <String>[];
+    void flush() {
+      if (run.isNotEmpty) {
+        final phrase = run.join(' ');
+        counts[phrase] = (counts[phrase] ?? 0) + 1;
+        run.clear();
+      }
+    }
+
     for (final match in _word.allMatches(text)) {
       final gap = text.substring(last, match.start);
-      if (RegExp(r'[.!?]').hasMatch(gap)) previousEndsSentence = true;
+      if (RegExp(r'[.!?]').hasMatch(gap)) startsSentence = true;
+      final adjacent = RegExp(r'^\s*$').hasMatch(gap) && run.isNotEmpty;
       final word = match.group(0)!;
+      final key = word.toLowerCase();
       final upper = word.toUpperCase() == word && word.length <= 6;
       final camel = RegExp(r'[a-z][A-Z]').hasMatch(word);
       final capital = RegExp(r'^[A-Z][a-z]+$').hasMatch(word);
-      if (upper || camel || (capital && !previousEndsSentence)) {
-        counts[word] = (counts[word] ?? 0) + 1;
+      final named = capital && !_notNames.contains(key);
+      final counted =
+          upper ||
+          camel ||
+          (named && !startsSentence) ||
+          (named && startsSentence && !lower.contains(key));
+      if (counted && (capital || !run.isNotEmpty)) {
+        if (!adjacent) flush();
+        run.add(word);
+      } else {
+        flush();
+        if (counted) counts[word] = (counts[word] ?? 0) + 1;
       }
-      previousEndsSentence = false;
+      startsSentence = false;
       last = match.end;
     }
+    flush();
   }
 
   // --- Vocabulary -----------------------------------------------------

@@ -92,22 +92,114 @@ class _InboxPageState extends State<InboxPage> {
               ],
             ),
             const SizedBox(height: 14),
-            if (groups.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 80),
-                child: Center(
-                  child: Text(
-                    board.loading
-                        ? 'Loading…'
-                        : 'Inbox zero. Nothing to decide.',
-                    style: const TextStyle(color: muted, fontSize: 15),
-                  ),
-                ),
-              ),
+            if (groups.isEmpty) _empty(board),
             for (final g in groups.values) _card(g),
           ],
         );
       },
+    );
+  }
+
+  /// Nothing to decide: say so warmly, show what was done, and offer the
+  /// next useful step.
+  Widget _empty(CommitmentsBoard board) {
+    if (board.loading && board.items.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.only(top: 80),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    final s = widget.services;
+    final mine = board.count(Stage.mine);
+    final follow = board.count(Stage.followUp);
+    final rejected = board.count(Stage.rejected);
+    Widget stat(String n, String label) => Expanded(
+      child: Column(
+        children: [
+          Text(
+            n,
+            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+          ),
+          Text(label, style: const TextStyle(fontSize: 12.5, color: muted)),
+        ],
+      ),
+    );
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: Container(
+          margin: const EdgeInsets.only(top: 24),
+          padding: const EdgeInsets.fromLTRB(30, 30, 30, 26),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: line),
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 84,
+                height: 84,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFE0EEEE), Color(0xFFDCE8FB)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                child: const Icon(Icons.check, size: 40, color: accent),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Inbox zero. Nothing to decide.',
+                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'New commitments from your calls land here for a quick yes or no.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, color: muted, height: 1.45),
+              ),
+              if (mine + follow + rejected > 0) ...[
+                const SizedBox(height: 22),
+                Row(
+                  children: [
+                    stat('$mine', 'Mine'),
+                    stat('$follow', 'Follow up'),
+                    stat('$rejected', 'Rejected'),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 22),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    icon: const Icon(Icons.fiber_manual_record, size: 14),
+                    label: const Text('Record a meeting'),
+                    onPressed: s.toggleRecording,
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.manage_search, size: 16),
+                    label: Text(
+                      board.scanning ? 'Scanning…' : 'Scan older meetings',
+                    ),
+                    onPressed: board.scanning ? null : board.scan,
+                  ),
+                  if (rejected > 0)
+                    OutlinedButton(
+                      onPressed: widget.onShowRejected,
+                      child: const Text('Review rejected'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

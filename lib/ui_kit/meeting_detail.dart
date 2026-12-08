@@ -96,8 +96,50 @@ class _MeetingDetailState extends State<MeetingDetail> {
       builder: (context, _) {
         final meeting = s.memory.open;
         if (meeting == null) {
-          return const Center(
-            child: Text('Select a meeting', style: TextStyle(color: _muted)),
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0EEEE),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Icon(
+                    Icons.groups_outlined,
+                    size: 34,
+                    color: _accent,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  s.memory.meetings.isEmpty
+                      ? 'No meetings yet'
+                      : 'Pick a meeting to read it',
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  s.memory.meetings.isEmpty
+                      ? 'Record a call, or use New note, and it shows up here.'
+                      : 'Its summary, commitments, notes and transcript open here.',
+                  style: const TextStyle(color: _muted),
+                ),
+                if (s.memory.meetings.isEmpty) ...[
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    icon: const Icon(Icons.fiber_manual_record, size: 14),
+                    label: const Text('Record a meeting'),
+                    onPressed: s.toggleRecording,
+                  ),
+                ],
+              ],
+            ),
           );
         }
         _syncNotes();
