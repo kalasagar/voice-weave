@@ -1,0 +1,1661 @@
+import 'dart:io';
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' show ImageByteFormat;
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'core/audio.dart';
+import 'dictation/dictation_flow.dart';
+import 'features/calendar/eventkit_calendar_source.dart';
+import 'features/commitments/commitments_controller.dart';
+import 'features/automation/meeting_autopilot.dart';
+import 'dictation/saved_audio_transcriber.dart';
+import 'features/menubar/menubar_controller.dart';
+import 'features/permissions/permissions_strip.dart';
+import 'features/intelligence/ai_settings.dart';
+import 'features/preparation/preparation_controller.dart';
+import 'features/personalization/personalization_controller.dart';
+import 'features/meeting_detection/meeting_detection_controller.dart';
+import 'features/memory/memory_controller.dart';
+import 'features/meeting_capture/meeting_capture_controller.dart';
+import 'features/meeting_transcription/meeting_transcription_controller.dart';
+import 'presentation/presentation_state.dart';
+import 'presentation/voiceweave_shell.dart';
+import 'core_app/app_services.dart';
+import 'core_app/commitments_board.dart';
+import 'core_app/debug_hooks.dart';
+import 'ui_stack/stack_app.dart';
+import 'storage/encrypted_meeting_store.dart';
+
+void main() {
+  LicenseRegistry.addLicense(() async* {
+    for (final (name, path) in _nativeLicenses) {
+      yield LicenseEntryWithLineBreaks([
+        name,
+      ], await rootBundle.loadString(path));
+    }
+  });
+  runApp(const MainApp());
+}
+
+const _nativeLicenses = <(String, String)>[
+  (
+    'Speech model and runtime attribution',
+    'macos/ThirdParty/ModelAttribution.txt',
+  ),
+  ('SQLCipher Community', 'macos/ThirdParty/SQLCipher/SQLCIPHER_LICENSE.txt'),
+  ('WhisperKit', 'macos/ThirdParty/WhisperKit/LICENSE'),
+  ('WhisperKit third-party notices', 'macos/ThirdParty/WhisperKit/NOTICES'),
+  ('FluidAudio', 'macos/ThirdParty/FluidAudio/LICENSE'),
+  (
+    'fastcluster',
+    'macos/ThirdParty/FluidAudio/ThirdPartyLicenses/fastcluster-LICENSE.md',
+  ),
+  (
+    'Japanese G2P',
+    'macos/ThirdParty/FluidAudio/ThirdPartyLicenses/JapaneseG2P-LICENSE.md',
+  ),
+  (
+    'Kokoro Spanish/French G2P',
+    'macos/ThirdParty/FluidAudio/ThirdPartyLicenses/KokoroAneSpanishFrenchG2P-LICENSE.md',
+  ),
+  (
+    'LuxTTS English G2P',
+    'macos/ThirdParty/FluidAudio/ThirdPartyLicenses/LuxTtsEnglishG2P-LICENSE.md',
+  ),
+  (
+    'NeMo text processing',
+    'macos/ThirdParty/FluidAudio/ThirdPartyLicenses/NemoTextProcessing-LICENSE.md',
+  ),
+  ('VBx', 'macos/ThirdParty/FluidAudio/ThirdPartyLicenses/vbx-LICENSE.md'),
+  (
+    'KokoroANE v3',
+    'macos/ThirdParty/FluidAudio/ThirdPartyLicenses/KokoroANE-v3/mattmireles-LICENSE',
+  ),
+  (
+    'KokoroANE v3 conversion',
+    'macos/ThirdParty/FluidAudio/ThirdPartyLicenses/KokoroANE-v3/conversion-LICENSE',
+  ),
+  (
+    'KokoroANE v3 notices',
+    'macos/ThirdParty/FluidAudio/ThirdPartyLicenses/KokoroANE-v3/NOTICE',
+  ),
+];
+
+/// Feasibility inspection screen for the Mac milestone. Every check below
+/// calls into native macOS APIs via [_channel]; nothing here is simulated.
+class MainApp extends StatefulWidget {
+  const MainApp({super.key});
+
+  @override
+  State<MainApp> createState() => _MainAppState();
+}
+
+class _MainAppState extends State<MainApp> {
+  static const _channel = MethodChannel('voiceweave/feasibility');
+  static const _dictationChannel = MethodChannel('voiceweave/dictation');
+  final Map<String, Object?> _results = {};
+  SemanticsHandle? _semantics;
+  bool _running = false;
+  bool _transcribing = false;
+  bool _showChecks = false;
+  bool _showDeveloper = false;
+  String? _selectedModel;
+  String? _modelError;
+  int _modelRequest = 0;
+  int _readinessRequest = 0;
+  Map<String, bool> _modelFiles = const {};
+  String? _sampleTranscript;
+  String? _sampleError;
+  EncryptedMeetingStore? _store;
+  String? _workspaceError;
+  bool _openingWorkspace = false;
+  bool _workspaceAttempted = false;
+  DictationFlow? _dictationFlow;
+  DictationFlowState? _dictationState;
+  bool _dictationReady = false;
+  String _dictationReadiness =
+      'Turn on Personal-use mode in Settings to enable dictation.';
+  bool _changingShortcut = false;
+  bool _shortcutMayBeActive = false;
+  String? _shortcutMessage;
+  String? _copyError;
+  bool _personalUse = false;
+  bool _personalUseBusy = false;
+  MemoryController? _memory;
+  MeetingCaptureController? _meetingCapture;
+  MeetingTranscriptionController? _meetingTranscription;
+  AiSettings? _aiSettings;
+  MeetingAutopilot? _autopilot;
+  StreamSubscription<String>? _finishedSub;
+  MeetingDetectionController? _detection;
+  StreamSubscription<DetectedMeeting>? _recordRequestSub;
+  StreamSubscription<int>? _endRequestSub;
+  MenuBarController? _menuBar;
+  StreamSubscription<String>? _menuActionSub;
+  StreamSubscription<String>? _fnSub;
+  DateTime? _fnDownAt;
+  // True while a dictation started from the key or the floater is in flight:
+  // its text is pasted at the cursor when it finishes.
+  bool _pasteDictation = false;
+  bool _fnStartedDictation = false;
+  CommitmentsController? _commitments;
+  CommitmentsBoard? _commitmentsBoard;
+  PreparationController? _preparation;
+  EventKitCalendarSource? _calendar;
+  PersonalizationController? _personalization;
+  List<DictationTranscriptSummary> _history = const [];
+  String? _historyNext;
+  String? _historyMessage;
+  String? _historyText;
+  bool _historyLoading = false;
+  int _historyRequest = 0;
+  List<AudioAssetRegistration> _savedAudio = const [];
+  String? _audioNext;
+  String? _audioMessage;
+  bool _audioLoading = false;
+  int _audioRequest = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (kDebugMode) {
+      // Expose the development checks to macOS accessibility tools.
+      _semantics = WidgetsBinding.instance.ensureSemantics();
+    }
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'hotkeyFired' && mounted) {
+        setState(() => _results['hotkeyDelivery'] = 'Cmd+Shift+V received');
+      }
+    });
+    _loadModel();
+    _startDebugRemote();
+    unawaited(_openWorkspace());
+  }
+
+  @override
+  void dispose() {
+    _semantics?.dispose();
+    unawaited(_finishedSub?.cancel());
+    unawaited(_recordRequestSub?.cancel());
+    unawaited(_endRequestSub?.cancel());
+    unawaited(_menuActionSub?.cancel());
+    unawaited(_fnSub?.cancel());
+    _levelTimer?.cancel();
+    _debugTimer?.cancel();
+    _menuBar?.dispose();
+    _channel.setMethodCallHandler(null);
+    super.dispose();
+  }
+
+  Future<void> _runCheck(String name, [Map<String, Object?>? args]) async {
+    try {
+      final result = await _channel.invokeMethod<Object?>(name, args);
+      if (!mounted) return;
+      setState(() => _results[name] = result);
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _results[name] = {
+          'ok': false,
+          'reason': 'PlatformException: ${e.message}',
+        },
+      );
+    } on MissingPluginException {
+      if (!mounted) return;
+      setState(
+        () =>
+            _results[name] = {'ok': false, 'reason': 'channel not registered'},
+      );
+    }
+  }
+
+  Future<void> _runAll() async {
+    setState(() => _running = true);
+    await _runCheck('menuBarStatus');
+    await _runCheck('hotkeyPermissionStatus');
+    await _runCheck('registerHotkey');
+    await _runCheck('focusInsertTest');
+    await _runCheck('micPermissionStatus');
+    await _runCheck('screenRecordingPermissionStatus');
+    await _runCheck('speechPermissionStatus');
+    await _runCheck('localSpeechRecognitionTest');
+    await _runCheck('localEgressAudit');
+    if (mounted) setState(() => _running = false);
+  }
+
+  Future<void> _checkSystemAudio() async {
+    setState(() => _running = true);
+    try {
+      await _runCheck('systemAudioCaptureTest');
+    } finally {
+      if (mounted) setState(() => _running = false);
+    }
+  }
+
+  Future<void> _transcribePublicSample() async {
+    setState(() {
+      _transcribing = true;
+      _sampleTranscript = null;
+      _sampleError = null;
+    });
+    try {
+      final result = await _channel.invokeMapMethod<String, Object?>(
+        'transcribePublicSample',
+      );
+      if (mounted) {
+        setState(() => _sampleTranscript = result?['text'] as String?);
+      }
+    } on PlatformException catch (error) {
+      if (mounted) setState(() => _sampleError = error.message);
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => _sampleError = 'Speech service is unavailable.');
+      }
+    } finally {
+      if (mounted) setState(() => _transcribing = false);
+    }
+  }
+
+  /// Native bridges register just after Dart starts, so the first calls may find
+  /// no handler yet; retry briefly instead of reporting the feature as missing.
+  Future<T?> _invokeRetrying<T>(MethodChannel channel, String method) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await channel.invokeMethod<T>(method);
+      } on MissingPluginException {
+        if (attempt >= 10) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
+  }
+
+  Future<void> _loadModel() async {
+    final request = ++_modelRequest;
+    try {
+      final model = await _invokeRetrying<String>(
+        _channel,
+        'selectedTranscriptionModel',
+      );
+      final inventory = await _channel.invokeMapMethod<String, bool>(
+        'transcriptionModelInventory',
+      );
+      if (mounted && request == _modelRequest) {
+        setState(() {
+          _selectedModel = model;
+          _modelFiles = inventory ?? const {};
+          _modelError = inventory == null
+              ? 'Model files could not be checked.'
+              : null;
+        });
+        await _refreshDictationReadiness();
+      }
+    } on PlatformException catch (error) {
+      if (mounted && request == _modelRequest) {
+        setState(() => _modelError = error.message);
+      }
+    } on MissingPluginException {
+      if (mounted && request == _modelRequest) {
+        setState(() => _modelError = 'Model settings are unavailable.');
+      }
+    }
+  }
+
+  Future<void> _selectModel(String model) async {
+    final request = ++_modelRequest;
+    try {
+      final selected = await _channel.invokeMethod<String>(
+        'selectTranscriptionModel',
+        model,
+      );
+      if (mounted && request == _modelRequest) {
+        setState(() {
+          _selectedModel = selected;
+          _modelError = null;
+        });
+        await _refreshDictationReadiness();
+      }
+    } on PlatformException catch (error) {
+      if (mounted && request == _modelRequest) {
+        setState(() => _modelError = error.message);
+      }
+    } on MissingPluginException {
+      if (mounted && request == _modelRequest) {
+        setState(() => _modelError = 'Model settings are unavailable.');
+      }
+    }
+  }
+
+  /// Starts recording the Mac's system audio plus the microphone, so the call
+  /// is captured whichever app or helper process plays it. When the call app
+  /// is known, its audio going quiet ends the recording.
+  Future<void> _recordDetected(DetectedMeeting meeting) async {
+    final capture = _meetingCapture;
+    if (capture == null || capture.state.isActive) return;
+    await capture.loadCapability();
+    capture.selectSource(MeetingSourceInfo.systemAudio);
+    capture.setMicEnabled(true);
+    final started = await capture.start(meetingTitle: 'Meeting');
+    if (started && meeting.pid > 0) await _detection?.watch(meeting);
+  }
+
+  static const _meetingAppHints = [
+    'zoom',
+    'teams',
+    'webex',
+    'chrome',
+    'slack',
+    'facetime',
+    'discord',
+  ];
+
+  /// Menu-bar or pill "Record": the detected call, else the most call-like
+  /// app currently producing audio.
+  Future<void> _recordFromMenu() async {
+    final capture = _meetingCapture;
+    if (capture == null || capture.state.isActive) return;
+    final pending = _detection?.pending;
+    if (pending != null) {
+      _detection!.accept();
+      return;
+    }
+    await capture.loadSources();
+    final call = capture.state.sources.where((s) {
+      final name = s.name.toLowerCase();
+      return !name.contains('recorder') && _meetingAppHints.any(name.contains);
+    });
+    await _recordDetected(
+      call.isEmpty
+          ? const DetectedMeeting(pid: 0, name: 'System audio')
+          : DetectedMeeting(pid: call.first.pid, name: call.first.name),
+    );
+  }
+
+  Timer? _levelTimer;
+
+  // DEBUG-REMOTE: file-driven review harness (debug builds only).
+  final _debugShotKey = GlobalKey();
+  final _debugPage = ValueNotifier<String>('meetings');
+  Timer? _debugTimer;
+
+  void _startDebugRemote() {
+    if (!kDebugMode) return;
+    _debugTimer = Timer.periodic(const Duration(milliseconds: 700), (_) async {
+      final file = File('/tmp/vw-cmd.txt');
+      if (!file.existsSync()) return;
+      final lines = file.readAsLinesSync();
+      file.deleteSync();
+      for (final line in lines) {
+        File('/tmp/vw-cmd-log.txt').writeAsStringSync(
+          '$line board=${_commitmentsBoard != null}\n',
+          mode: FileMode.append,
+        );
+        final parts = line.trim().split(' ');
+        try {
+          switch (parts[0]) {
+            case 'page':
+              _debugPage.value = parts[1];
+            case 'open':
+              final m = _memory!.meetings[int.parse(parts[1])];
+              await _memory!.openMeeting(
+                meetingId: m.id,
+                title: m.title,
+                startedAt: m.startedAt,
+              );
+            case 'assets':
+              final out = StringBuffer();
+              for (final m in _memory!.meetings) {
+                final page = await _store!.listAudioAssets(m.id, limit: 10);
+                for (final reg in page.assets) {
+                  final a = await _store!.inspectAudioAsset(reg.id);
+                  out.writeln(
+                    '${m.startedAt.toLocal()} ${a.sourceKind} label=${a.sourceLabel} '
+                    'frames=${a.frameCount} rate=${a.format.sampleRateHz} '
+                    'ch=${a.format.channels} state=${a.state}',
+                  );
+                }
+              }
+              File('/tmp/vw-assets.txt').writeAsStringSync(out.toString());
+            case 'peaks':
+              final m = _memory!.meetings[int.parse(parts[1])];
+              final page = await _store!.listAudioAssets(m.id, limit: 10);
+              final out = StringBuffer();
+              for (final reg in page.assets) {
+                final a = await _store!.inspectAudioAsset(reg.id);
+                var after = -1;
+                var chunkNo = 0;
+                var peak = 0.0;
+                var sum = 0.0;
+                var n = 0;
+                while (chunkNo < 400) {
+                  final c = await _store!.readAudioChunks(
+                    reg.id,
+                    limit: 1,
+                    afterSequence: after,
+                  );
+                  if (c.chunks.isEmpty) break;
+                  final b = c.chunks.single.bytes;
+                  final view = ByteData.sublistView(b);
+                  final isF = a.format.encoding.name.startsWith('float');
+                  final step = a.format.encoding.bytesPerSample;
+                  for (var i = 0; i + step <= b.length; i += step * 16) {
+                    final v = isF
+                        ? view.getFloat32(i, Endian.little).abs()
+                        : view.getInt16(i, Endian.little).abs() / 32768;
+                    if (v > peak) peak = v;
+                    sum += v;
+                    n++;
+                  }
+                  final cur = c.nextAfterSequence;
+                  if (cur == null) break;
+                  after = cur;
+                  chunkNo++;
+                }
+                out.writeln(
+                  '${a.sourceKind} enc=${a.format.encoding.name} chunksRead=$chunkNo peak=${peak.toStringAsFixed(4)} mean=${(n == 0 ? 0 : sum / n).toStringAsFixed(5)}',
+                );
+              }
+              File('/tmp/vw-peaks.txt').writeAsStringSync(out.toString());
+            case 'speakers':
+              final m = _memory!.meetings[int.parse(parts[1])];
+              final r = await _store!.readCurrentTranscript(m.id);
+              final counts = <String, int>{};
+              for (final seg in r?.segments ?? const []) {
+                counts[seg.speaker ?? 'null'] =
+                    (counts[seg.speaker ?? 'null'] ?? 0) + 1;
+              }
+              File(
+                '/tmp/vw-speakers.txt',
+              ).writeAsStringSync('${m.title}: $counts model=${r?.modelId}\n');
+            case 'retx':
+              final m = _memory!.meetings[int.parse(parts[1])];
+              await _meetingTranscription!.transcribeMeeting(m.id);
+              final st = _meetingTranscription!.state;
+              File('/tmp/vw-retx.txt').writeAsStringSync(
+                '${st.phase} ${st.message} diar=${_meetingTranscription!.lastDiarizationNote}\n' +
+                    st.assets
+                        .map((a) => '${a.sourceKind} ${a.state} ${a.error}')
+                        .join('\n'),
+              );
+            case 'tail':
+              final m = _memory!.meetings[int.parse(parts[1])];
+              final page = await _store!.listAudioAssets(m.id, limit: 10);
+              final out = StringBuffer();
+              final tx = SavedAudioTranscriber(_store!);
+              for (final reg in page.assets) {
+                final a = await _store!.inspectAudioAsset(reg.id);
+                var after = -1;
+                var n = 0;
+                var frames = 0;
+                while (frames < a.format.sampleRateHz * 20) {
+                  final c = await _store!.readAudioChunks(
+                    reg.id,
+                    limit: 1,
+                    afterSequence: after,
+                  );
+                  if (c.chunks.isEmpty) break;
+                  frames += c.chunks.single.frames;
+                  n++;
+                  after = c.chunks.single.sequence;
+                }
+                final r = await tx.transcribe(
+                  assetId: reg.id,
+                  modelId: 'parakeet-ultra',
+                  startSequence: n,
+                  startFrame: frames,
+                );
+                out.writeln(
+                  '${a.sourceKind} skipped chunks=$n frames=$frames tail segs=${r.segments.length} '
+                  'firstStart=${r.segments.isEmpty ? null : r.segments.first.start} dur=${r.duration}',
+                );
+              }
+              File('/tmp/vw-tail.txt').writeAsStringSync(out.toString());
+            case 'scan':
+              await _commitmentsBoard?.scan();
+            case 'tab':
+              debugMeetingTab.value = int.parse(parts[1]);
+            case 'filter':
+              _commitmentsBoard?.setFilter(Stage.values.byName(parts[1]));
+            case 'shot':
+              // An occluded window schedules no frames, so force one.
+              WidgetsBinding.instance.scheduleForcedFrame();
+              await Future<void>.delayed(const Duration(milliseconds: 700));
+              WidgetsBinding.instance.scheduleForcedFrame();
+              await WidgetsBinding.instance.endOfFrame;
+              final boundary =
+                  _debugShotKey.currentContext!.findRenderObject()
+                      as RenderRepaintBoundary;
+              final image = await boundary.toImage(pixelRatio: 2);
+              final data = await image.toByteData(format: ImageByteFormat.png);
+              File(parts[1]).writeAsBytesSync(data!.buffer.asUint8List());
+          }
+        } catch (e) {
+          File('/tmp/vw-cmd-error.txt').writeAsStringSync('$line -> $e');
+        }
+      }
+    });
+  }
+
+  AutopilotStage? _lastAutopilotStage;
+
+  /// Keeps the floating pill informed, so results show without opening the app.
+  void _onAutopilotChanged() {
+    final autopilot = _autopilot;
+    if (autopilot == null) return;
+    final stage = autopilot.status.stage;
+    _syncMenuBar();
+    if (stage == _lastAutopilotStage) return;
+    _lastAutopilotStage = stage;
+    if (stage == AutopilotStage.done) {
+      final n = autopilot.lastCommitmentCount;
+      _menuBar?.toast(
+        n > 0
+            ? 'Notes ready · $n commitment${n == 1 ? '' : 's'} to review'
+            : 'Notes ready',
+      );
+    } else if (stage == AutopilotStage.error) {
+      _menuBar?.toast(autopilot.status.message ?? 'Something went wrong');
+    }
+  }
+
+  void _syncMenuBar() {
+    final capture = _meetingCapture;
+    if (capture == null) return;
+    final recording = capture.state.isActive;
+    if (recording && _levelTimer == null) {
+      _levelTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
+        _menuBar?.setLevels(capture.sourceLevel.value, capture.micLevel.value);
+        // Let the meter fall back between chunks instead of sticking.
+        capture.sourceLevel.value *= 0.6;
+        capture.micLevel.value *= 0.6;
+      });
+    } else if (!recording) {
+      _levelTimer?.cancel();
+      _levelTimer = null;
+    }
+    final dictating =
+        _dictationState?.phase == DictationPhase.recording ||
+        _dictationState?.phase == DictationPhase.preparing;
+    final stage = _autopilot?.status.stage;
+    final dictationPhase = _dictationState?.phase;
+    final dictationBusy =
+        _pasteDictation &&
+        (dictationPhase == DictationPhase.stopping ||
+            dictationPhase == DictationPhase.transcribing ||
+            dictationPhase == DictationPhase.saving);
+    final working =
+        dictationBusy ||
+        stage == AutopilotStage.transcribing ||
+        stage == AutopilotStage.summarizing;
+    final message = _autopilot?.status.message ?? '';
+    final label = dictationBusy
+        ? 'Transcribing your dictation'
+        : message.contains('commitments')
+        ? 'Finding commitments'
+        : message.contains('summary')
+        ? 'Writing the summary'
+        : 'Transcribing the call';
+    final floater = recording
+        ? 'recording'
+        : dictating
+        ? 'dictating'
+        : working
+        ? 'working'
+        : (_detection?.pending != null ? 'ready' : 'idle');
+    unawaited(
+      _menuBar?.setState(recording: recording, floater: floater, label: label),
+    );
+  }
+
+  Future<void> _openWorkspace() async {
+    if (_openingWorkspace || _store != null) return;
+    setState(() {
+      _openingWorkspace = true;
+      _workspaceAttempted = true;
+      _workspaceError = null;
+    });
+    try {
+      final store = await EncryptedMeetingStore.open();
+      final aiSettings = await AiSettings.load();
+      final flow = DictationFlow(
+        store,
+        selectedModel: () => _selectedModel,
+        onTranscriptSaved: () => unawaited(_loadHistory()),
+        onAudioSaved: () => unawaited(_loadAudio()),
+        onState: (state) {
+          if (mounted) {
+            final previous = _dictationState?.phase;
+            setState(() {
+              _dictationState = state;
+              _copyError = null;
+            });
+            _syncMenuBar();
+            if (previous != state.phase) unawaited(_finishDictation(state));
+          }
+        },
+      );
+      if (!mounted) {
+        await flow.close();
+        return;
+      }
+      setState(() {
+        _store = store;
+        _memory = MemoryController(store);
+        _meetingCapture = MeetingCaptureController(store)
+          ..loadCapability().then((_) => _meetingCapture?.loadSources());
+        _meetingTranscription = MeetingTranscriptionController(
+          store,
+          diarizeEnabled: () => _aiSettings?.tellSpeakersApart ?? false,
+        );
+        _aiSettings = aiSettings;
+        _autopilot = MeetingAutopilot(
+          store: store,
+          transcription: _meetingTranscription!,
+          memory: _memory!,
+          settings: aiSettings,
+        );
+        final detection = MeetingDetectionController();
+        _detection = detection;
+        _meetingCapture!.addListener(() {
+          if (_meetingCapture!.state.phase == MeetingCapturePhase.recording &&
+              !aiSettings.systemAudioVerified) {
+            unawaited(aiSettings.update(systemAudioVerified: true));
+          }
+          final active = _meetingCapture!.state.isActive;
+          unawaited(detection.setCaptureActive(active));
+          if (!active) unawaited(detection.watch(null));
+        });
+        final menuBar = MenuBarController();
+        _menuBar = menuBar;
+        _menuActionSub = menuBar.actions.listen((action) {
+          if (action == 'dictate') {
+            unawaited(_onFn('down').then((_) => _onFn('up')));
+          } else if (action == 'stop') {
+            final capture = _meetingCapture;
+            if (capture != null && capture.state.isActive) {
+              unawaited(capture.stop());
+            }
+          } else {
+            unawaited(_recordFromMenu());
+          }
+        });
+        _fnSub = menuBar.fnEvents.listen(_onFn);
+        _autopilot!.addListener(_onAutopilotChanged);
+        void applyFloaterSetting() =>
+            _menuBar?.setVisible(aiSettings.showFloater);
+        aiSettings.addListener(applyFloaterSetting);
+        applyFloaterSetting();
+        _meetingCapture!.addListener(_syncMenuBar);
+        detection.addListener(_syncMenuBar);
+        _endRequestSub = detection.endRequests.listen((_) {
+          final capture = _meetingCapture;
+          if (capture != null &&
+              capture.state.phase == MeetingCapturePhase.recording) {
+            unawaited(capture.stop());
+          }
+        });
+        _recordRequestSub = detection.recordRequests.listen(
+          (meeting) => unawaited(_recordDetected(meeting)),
+        );
+        aiSettings.addListener(
+          () => unawaited(
+            aiSettings.detectMeetings
+                ? detection.enable()
+                : detection.disable(),
+          ),
+        );
+        if (aiSettings.detectMeetings) unawaited(detection.enable());
+        _finishedSub = _meetingCapture!.finishedMeetings.listen(
+          (meetingId) => unawaited(_runAfterRecording(meetingId)),
+        );
+        _commitments = CommitmentsController(store: store);
+        _commitmentsBoard = CommitmentsBoard(store)
+          ..backfill = () => _autopilot!.backfill(limit: 10);
+        // Quietly title and scan a few older meetings once the app is idle.
+        Future<void>.delayed(
+          const Duration(seconds: 45),
+          () => unawaited(_autopilot?.backfill(limit: 3) ?? Future.value()),
+        );
+        _calendar = EventKitCalendarSource();
+        _preparation = PreparationController(
+          store: store,
+          calendarSource: _calendar!,
+        );
+        _personalization = PersonalizationController(store: store);
+        _dictationFlow = flow;
+        _dictationState = flow.state;
+      });
+      await Future.wait([_loadHistory(), _loadAudio()]);
+    } on StorageFailure catch (error) {
+      if (mounted) setState(() => _workspaceError = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _workspaceError = 'Could not open the local workspace.');
+      }
+    } finally {
+      if (mounted) setState(() => _openingWorkspace = false);
+    }
+  }
+
+  Future<void> _refreshDictationReadiness() async {
+    final request = ++_readinessRequest;
+    final model = _selectedModel;
+    try {
+      final personal =
+          await _invokeRetrying<bool>(
+            _dictationChannel,
+            'personalUseEnabled',
+          ) ??
+          false;
+      if (mounted && request == _readinessRequest && personal != _personalUse) {
+        setState(() => _personalUse = personal);
+      }
+      final available = await _dictationChannel.invokeMethod<bool>(
+        'privateProcessingAvailable',
+      );
+      final modelReady = available == true && model != null
+          ? await _dictationChannel.invokeMethod<bool>(
+              'modelProcessingAvailable',
+              model,
+            )
+          : false;
+      if (!mounted || request != _readinessRequest || _selectedModel != model) {
+        return;
+      }
+      setState(() {
+        _dictationReady =
+            available == true &&
+            modelReady == true &&
+            _modelFiles[model] == true;
+        _dictationReadiness = available != true
+            ? 'Turn on Personal-use mode in Settings to enable dictation.'
+            : modelReady != true
+            ? 'This model is unavailable. Choose Parakeet in Settings.'
+            : _modelFiles[model] != true
+            ? 'The selected model files are unavailable.'
+            : 'Ready to prepare dictation.';
+      });
+    } on PlatformException catch (error) {
+      if (mounted && request == _readinessRequest && _selectedModel == model) {
+        setState(() {
+          _dictationReady = false;
+          _dictationReadiness =
+              error.message ?? 'Dictation readiness is unavailable.';
+        });
+      }
+    } on MissingPluginException {
+      if (mounted && request == _readinessRequest && _selectedModel == model) {
+        setState(() {
+          _dictationReady = false;
+          _dictationReadiness = 'Dictation is unavailable on this platform.';
+        });
+      }
+    }
+  }
+
+  SectionState _dictationSection() {
+    final flow = _dictationFlow;
+    final state = _dictationState;
+    if (flow == null || state == null) {
+      if (_openingWorkspace) {
+        return const SectionState(
+          status: CapabilityStatus.loading,
+          message: 'Opening the encrypted workspace.',
+        );
+      }
+      if (_workspaceError != null) {
+        return SectionState(
+          status: CapabilityStatus.error,
+          message: _workspaceError!,
+          actionLabel: 'Retry workspace',
+        );
+      }
+      return SectionState(
+        status: CapabilityStatus.needsSetup,
+        message: _dictationReady
+            ? 'Open the encrypted workspace before starting.'
+            : '$_dictationReadiness Open the workspace to view saved history.',
+        actionLabel: 'Open workspace',
+      );
+    }
+    final suggested = state.suggestedText;
+    final details = state.transcript == null
+        ? const <String>[]
+        : <String>[
+            if (suggested != null && suggested != state.transcript) ...[
+              'Source (verbatim): ${state.transcript}',
+              'Suggested: $suggested',
+            ] else
+              state.transcript!,
+            ...?state.renderingNotes,
+          ];
+    final message = _copyError ?? state.message;
+    return switch (state.phase) {
+      DictationPhase.preparing => SectionState(
+        status: CapabilityStatus.working,
+        message: message,
+        actionLabel: 'Cancel',
+      ),
+      DictationPhase.recording => SectionState(
+        status: CapabilityStatus.recording,
+        message: message,
+        actionLabel: 'Stop recording',
+      ),
+      DictationPhase.stopping => SectionState(
+        status: CapabilityStatus.loading,
+        message: message,
+      ),
+      DictationPhase.recovery => SectionState(
+        status: CapabilityStatus.error,
+        message: message,
+        actionLabel: 'Recover audio',
+      ),
+      DictationPhase.loadingSavedAudio => SectionState(
+        status: CapabilityStatus.loading,
+        message: message,
+      ),
+      DictationPhase.needsStop => SectionState(
+        status: CapabilityStatus.error,
+        message: message,
+        actionLabel: 'Stop and save',
+      ),
+      DictationPhase.needsTargetCleanup => SectionState(
+        status: CapabilityStatus.error,
+        message: message,
+        actionLabel: 'Discard target',
+        details: details,
+      ),
+      DictationPhase.transcribing => SectionState(
+        status: CapabilityStatus.working,
+        message: message,
+        actionLabel: 'Cancel transcription',
+        progress: state.progress,
+        progressLabel: 'Audio submitted; transcription may still be running.',
+      ),
+      DictationPhase.saving => SectionState(
+        status: CapabilityStatus.loading,
+        message: message,
+      ),
+      DictationPhase.saveFailed => SectionState(
+        status: CapabilityStatus.error,
+        message: message,
+        actionLabel: 'Retry saving transcript',
+        details: details,
+      ),
+      DictationPhase.needsProtectionRelease => SectionState(
+        status: CapabilityStatus.error,
+        message: message,
+        actionLabel: 'Retry finishing',
+      ),
+      DictationPhase.workerStopUnconfirmed => SectionState(
+        status: CapabilityStatus.error,
+        message: message,
+      ),
+      DictationPhase.review => SectionState(
+        status: _dictationReady
+            ? CapabilityStatus.available
+            : CapabilityStatus.unavailable,
+        message: state.transcript == null || state.transcript!.trim().isEmpty
+            ? message
+            : 'Done. The text was pasted at your cursor and copied to the '
+                  'clipboard.',
+        details: details,
+      ),
+      DictationPhase.error => SectionState(
+        status: CapabilityStatus.error,
+        message: message,
+        actionLabel: !_dictationReady
+            ? null
+            : flow.canRetryTranscription
+            ? 'Retry transcription'
+            : null,
+        details: details,
+      ),
+      DictationPhase.ready => SectionState(
+        status: _dictationReady
+            ? CapabilityStatus.available
+            : CapabilityStatus.unavailable,
+        message: _dictationReady
+            ? 'Press Fn to dictate: hold to talk, or tap to start and tap to '
+                  'stop. The text goes into the app you are using.'
+            : _dictationReadiness,
+      ),
+    };
+  }
+
+  /// When a key- or floater-started dictation finishes, puts the text at the
+  /// cursor (and on the clipboard) and says so on the floater. Nobody has to
+  /// open the app.
+  Future<void> _finishDictation(DictationFlowState state) async {
+    if (!_pasteDictation) return;
+    if (state.phase == DictationPhase.ready) {
+      _pasteDictation = false; // Cancelled before anything was said.
+      return;
+    }
+    if (state.phase != DictationPhase.review &&
+        state.phase != DictationPhase.error) {
+      return;
+    }
+    _pasteDictation = false;
+    final text = (state.suggestedText ?? '').trim().isNotEmpty
+        ? state.suggestedText!
+        : (state.transcript ?? '');
+    if (text.trim().isEmpty) {
+      _menuBar?.toast(
+        state.phase == DictationPhase.error ? state.message : 'Nothing heard',
+      );
+      return;
+    }
+    final pasted = await _menuBar?.pasteText(text) ?? false;
+    _menuBar?.toast(
+      pasted ? 'Pasted at your cursor' : 'Copied · press ⌘V to paste',
+    );
+  }
+
+  /// Fn: hold to talk (released after a hold stops it), or tap to start and
+  /// tap again to stop.
+  Future<void> _onFn(String event) async {
+    final flow = _dictationFlow;
+    final phase = _dictationState?.phase;
+    if (flow == null) return;
+    final recording =
+        phase == DictationPhase.recording || phase == DictationPhase.preparing;
+    if (event == 'down') {
+      _fnDownAt = DateTime.now();
+      if (recording) {
+        _fnStartedDictation = false;
+        await _dictationAction();
+      } else if (phase == DictationPhase.ready ||
+          phase == DictationPhase.review) {
+        _fnStartedDictation = true;
+        _pasteDictation = true;
+        await _dictationAction();
+      }
+    } else if (event == 'up' && _fnStartedDictation) {
+      final held = DateTime.now().difference(_fnDownAt ?? DateTime.now());
+      _fnStartedDictation = false;
+      if (held > const Duration(milliseconds: 600)) await _dictationAction();
+    }
+  }
+
+  /// Copies the full text of one of the recent dictations.
+  Future<void> _copyDictationById(String id) async {
+    final store = _store;
+    if (store == null) return;
+    try {
+      final transcript = await store.readDictationTranscript(id);
+      await Clipboard.setData(ClipboardData(text: transcript.text));
+      _menuBar?.toast('Copied');
+    } catch (_) {
+      _menuBar?.toast('Could not copy that dictation');
+    }
+  }
+
+  String _dictationStatusLine() {
+    return switch (_dictationState?.phase) {
+      DictationPhase.preparing => 'Getting ready…',
+      DictationPhase.recording => 'Listening…',
+      DictationPhase.stopping ||
+      DictationPhase.transcribing ||
+      DictationPhase.saving => 'Transcribing…',
+      DictationPhase.error ||
+      DictationPhase.saveFailed => 'Something went wrong',
+      _ => 'Ready',
+    };
+  }
+
+  /// After a recording: hand over what live transcription already did, then
+  /// run the automatic steps.
+  Future<void> _runAfterRecording(String meetingId) async {
+    _meetingTranscription?.precomputed =
+        _meetingCapture?.liveCommits ?? const {};
+    await _autopilot!.run(
+      meetingId: meetingId,
+      title: 'Meeting',
+      startedAt: DateTime.now(),
+    );
+  }
+
+  Future<void> _copyLastDictation() async {
+    if (_history.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: _history.first.preview));
+  }
+
+  Future<void> _dictationAction() async {
+    final flow = _dictationFlow;
+    final state = _dictationState;
+    if (flow == null || state == null) {
+      await _openWorkspace();
+      return;
+    }
+    switch (state.phase) {
+      case DictationPhase.ready:
+      case DictationPhase.review:
+        await flow.start();
+      case DictationPhase.error:
+        if (flow.canRetryTranscription) {
+          await flow.retryTranscription();
+        } else {
+          await flow.start();
+        }
+      case DictationPhase.preparing:
+      case DictationPhase.recording:
+      case DictationPhase.recovery:
+      case DictationPhase.needsStop:
+        await flow.stop();
+      case DictationPhase.needsTargetCleanup:
+        await flow.discardTarget();
+      case DictationPhase.transcribing:
+        await flow.cancelTranscription();
+      case DictationPhase.saveFailed:
+        await flow.retrySaveTranscript();
+      case DictationPhase.needsProtectionRelease:
+        await flow.retryProtectionRelease();
+      case DictationPhase.saving:
+      case DictationPhase.loadingSavedAudio:
+      case DictationPhase.workerStopUnconfirmed:
+      case DictationPhase.stopping:
+        break;
+    }
+  }
+
+  Future<void> _openPermissionPane(String pane) async {
+    try {
+      await _channel.invokeMethod<bool>('openPrivacyPane', pane);
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(
+          () =>
+              _modelError = error.message ?? 'Could not open System Settings.',
+        );
+      }
+    } on MissingPluginException {
+      if (mounted)
+        setState(() => _modelError = 'System Settings is unavailable.');
+    }
+  }
+
+  Future<void> _setPersonalUse(bool enabled) async {
+    if (_personalUseBusy) return;
+    setState(() => _personalUseBusy = true);
+    try {
+      await _dictationChannel.invokeMethod<bool>('setPersonalUse', enabled);
+      if (mounted) setState(() => _personalUse = enabled);
+      await _refreshDictationReadiness();
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(
+          () => _modelError = error.message ?? 'Could not change this setting.',
+        );
+      }
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() => _modelError = 'This setting is unavailable here.');
+      }
+    } finally {
+      if (mounted) setState(() => _personalUseBusy = false);
+    }
+  }
+
+  Future<void> _setShortcut({required bool enable}) async {
+    final flow = _dictationFlow;
+    if (flow == null || _changingShortcut) return;
+    setState(() {
+      _changingShortcut = true;
+      _shortcutMessage = enable
+          ? 'Registering the shortcut...'
+          : 'Removing the shortcut...';
+    });
+    var shortcutChangeAttempted = false;
+    try {
+      if (enable) {
+        final granted = await flow.requestInsertionPermission();
+        if (!granted) {
+          if (mounted) {
+            setState(() {
+              _shortcutMessage =
+                  'Allow VoiceWeave in System Settings > Privacy & Security > '
+                  'Accessibility, then try enabling the shortcut again.';
+            });
+          }
+          return;
+        }
+        shortcutChangeAttempted = true;
+        await flow.enableDefaultMacShortcut();
+      } else {
+        shortcutChangeAttempted = true;
+        await flow.disableMacShortcut();
+      }
+      if (mounted) {
+        setState(() {
+          _shortcutMayBeActive = enable;
+          _shortcutMessage = enable
+              ? 'Control-Option-Space is registered.'
+              : 'The dictation shortcut is removed.';
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          if (shortcutChangeAttempted) {
+            _shortcutMayBeActive = true;
+          }
+          _shortcutMessage = shortcutChangeAttempted
+              ? '${_localError(error)} Remove the shortcut before retrying.'
+              : _localError(error);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _changingShortcut = false);
+    }
+  }
+
+  Future<void> _copyDictation() async {
+    final text = _dictationState?.transcript;
+    if (text == null) return;
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _copyError = 'Could not copy the text. Select it manually.',
+        );
+      }
+    }
+  }
+
+  Future<void> _loadHistory({bool older = false}) async {
+    final store = _store;
+    if (store == null || (_historyLoading && older)) return;
+    final before = older ? _historyNext : null;
+    if (older && before == null) return;
+    final request = ++_historyRequest;
+    setState(() {
+      _historyLoading = true;
+      _historyMessage = null;
+    });
+    try {
+      final page = await store.listDictationTranscripts(
+        limit: 10,
+        beforeId: before,
+      );
+      if (!mounted || request != _historyRequest) return;
+      setState(() {
+        _history = page.transcripts;
+        _historyNext = page.nextBeforeId;
+        _historyMessage = page.transcripts.isEmpty
+            ? 'No saved transcripts.'
+            : null;
+      });
+    } catch (error) {
+      if (mounted && request == _historyRequest) {
+        setState(() => _historyMessage = _localError(error));
+      }
+    } finally {
+      if (mounted && request == _historyRequest) {
+        setState(() => _historyLoading = false);
+      }
+    }
+  }
+
+  Future<void> _openHistory(String id) async {
+    final store = _store;
+    if (store == null || _historyLoading) return;
+    final request = ++_historyRequest;
+    setState(() {
+      _historyLoading = true;
+      _historyMessage = null;
+      _historyText = null;
+    });
+    try {
+      final transcript = await store.readDictationTranscript(id);
+      if (mounted && request == _historyRequest) {
+        setState(() => _historyText = transcript.text);
+      }
+    } catch (error) {
+      if (mounted && request == _historyRequest) {
+        setState(() => _historyMessage = _localError(error));
+      }
+    } finally {
+      if (mounted && request == _historyRequest) {
+        setState(() => _historyLoading = false);
+      }
+    }
+  }
+
+  Future<void> _copyHistory() async {
+    final text = _historyText;
+    if (text == null) return;
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _historyMessage = 'Could not copy. Select the text manually.',
+        );
+      }
+    }
+  }
+
+  Future<void> _loadAudio({bool more = false}) async {
+    final store = _store;
+    if (store == null || (_audioLoading && more)) return;
+    final after = more ? _audioNext : null;
+    if (more && after == null) return;
+    final request = ++_audioRequest;
+    setState(() {
+      _audioLoading = true;
+      _audioMessage = null;
+    });
+    try {
+      final page = await store.listAudioAssets(null, limit: 10, afterId: after);
+      if (!mounted || request != _audioRequest) return;
+      setState(() {
+        _savedAudio = page.assets
+            .where((asset) => asset.sourceKind == AudioSourceKind.microphone)
+            .toList();
+        _audioNext = page.nextAfterId;
+        _audioMessage = _savedAudio.isEmpty
+            ? 'No microphone recordings on this page.'
+            : null;
+      });
+    } catch (error) {
+      if (mounted && request == _audioRequest) {
+        setState(() => _audioMessage = _localError(error));
+      }
+    } finally {
+      if (mounted && request == _audioRequest) {
+        setState(() => _audioLoading = false);
+      }
+    }
+  }
+
+  bool get _canTranscribeSavedAudio {
+    if (!_dictationReady || _dictationFlow == null) return false;
+    return switch (_dictationState?.phase) {
+      DictationPhase.ready ||
+      DictationPhase.review ||
+      DictationPhase.error => true,
+      _ => false,
+    };
+  }
+
+  String _localError(Object error) {
+    if (error is StorageFailure) return error.message;
+    if (error is PlatformException) {
+      return error.message ?? 'The local operation could not be completed.';
+    }
+    return 'The local operation could not be completed.';
+  }
+
+  bool get _canChangeShortcut {
+    if (_dictationFlow == null || _changingShortcut) return false;
+    return switch (_dictationState?.phase) {
+      DictationPhase.ready ||
+      DictationPhase.review ||
+      DictationPhase.error ||
+      DictationPhase.needsTargetCleanup => true,
+      _ => false,
+    };
+  }
+
+  bool get _canChangeModel {
+    if (_transcribing) return false;
+    return switch (_dictationState?.phase) {
+      null ||
+      DictationPhase.ready ||
+      DictationPhase.review ||
+      DictationPhase.error ||
+      DictationPhase.needsTargetCleanup => true,
+      _ => false,
+    };
+  }
+
+  /// Everything a UI may use, or null while the workspace is still opening.
+  AppServices? _services(
+    PresentationState presentation,
+    PresentationCallbacks callbacks,
+  ) {
+    final store = _store;
+    final memory = _memory;
+    final settings = _aiSettings;
+    final autopilot = _autopilot;
+    final board = _commitmentsBoard;
+    final capture = _meetingCapture;
+    final detection = _detection;
+    final personalization = _personalization;
+    final preparation = _preparation;
+    final calendar = _calendar;
+    if (store == null ||
+        memory == null ||
+        settings == null ||
+        autopilot == null ||
+        board == null ||
+        capture == null ||
+        detection == null ||
+        personalization == null ||
+        preparation == null ||
+        calendar == null) {
+      return null;
+    }
+    final phase = _dictationState?.phase;
+    return AppServices(
+      store: store,
+      memory: memory,
+      settings: settings,
+      autopilot: autopilot,
+      board: board,
+      capture: capture,
+      detection: detection,
+      personalization: personalization,
+      preparation: preparation,
+      calendar: calendar,
+      dictation: DictationInfo(
+        status: _dictationStatusLine(),
+        active:
+            phase == DictationPhase.recording ||
+            phase == DictationPhase.preparing,
+        items: [
+          for (final d in _history.take(10))
+            (id: d.id, text: d.preview, at: d.createdAt.toLocal()),
+        ],
+        onCopy: (id) => unawaited(_copyDictationById(id)),
+        onToggle: () => unawaited(_dictationAction()),
+      ),
+      speechSettings: (_) =>
+          SettingsPanel(state: presentation, callbacks: callbacks),
+      toggleRecording: () => unawaited(
+        capture.state.isActive
+            ? capture.stop().then((_) {})
+            : _recordFromMenu(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_showDeveloper) {
+      final presentation = PresentationState(
+        sections: {VoiceWeaveSection.dictate: _dictationSection()},
+        selectedModelId: _selectedModel,
+        settingsMessage: _modelError,
+        shortcutMessage: _shortcutMessage,
+        dictationHistory: [
+          for (final item in _history)
+            DictationHistoryEntry(
+              id: item.id,
+              label:
+                  '${item.createdAt.toLocal()} · ${item.modelId}'
+                  '${item.isPartial ? ' · interrupted' : ''}',
+              preview: item.preview,
+            ),
+        ],
+        historyMessage: _historyMessage,
+        historyText: _historyText,
+        historyLoading: _historyLoading,
+        historyHasMore: _historyNext != null,
+        personalUseEnabled: _personalUse,
+        vocabularyReplacements:
+            _dictationFlow?.vocabularyReplacementsEnabled ?? false,
+        personalUseBusy: _personalUseBusy,
+        privacyNote: _personalUse
+            ? 'Personal-use mode is on. Everything stays on this Mac. Do not '
+                  'use work or customer audio.'
+            : 'Recording and transcription are off. Turn on Personal-use '
+                  'mode in Settings to use them with your own non-work audio.',
+        savedAudio: [
+          for (final asset in _savedAudio)
+            SavedAudioEntry(
+              id: asset.id,
+              label: asset.registeredAt.toLocal().toString(),
+              ready: asset.state == AudioRegistrationState.ready,
+            ),
+        ],
+        audioMessage: _audioMessage,
+        audioLoading: _audioLoading,
+        audioHasMore: _audioNext != null,
+        canTranscribeSavedAudio: _canTranscribeSavedAudio,
+        models: [
+          _modelChoice('parakeet-ultra', 'Parakeet Ultra'),
+          _modelChoice('whisperkit-vaani', 'WhisperKit'),
+        ],
+      );
+      final presentationCallbacks = PresentationCallbacks(
+        onSectionAction: (section) {
+          if (section == VoiceWeaveSection.dictate) {
+            unawaited(_dictationAction());
+          }
+        },
+        onModelSelected: _canChangeModel ? _selectModel : null,
+        onPersonalUseChanged: _canChangeModel
+            ? (value) => unawaited(_setPersonalUse(value))
+            : null,
+        onVocabularyReplacementsChanged: _dictationFlow == null
+            ? null
+            : (value) => setState(
+                () => _dictationFlow!.setVocabularyReplacementsEnabled(value),
+              ),
+        onOpenPermissionSettings: (pane) =>
+            unawaited(_openPermissionPane(pane)),
+        onRefreshModels: _canChangeModel ? _loadModel : null,
+        onEnableDefaultShortcut:
+            _canChangeShortcut && _dictationReady && !_shortcutMayBeActive
+            ? () => unawaited(_setShortcut(enable: true))
+            : null,
+        onDisableShortcut: _canChangeShortcut && _shortcutMayBeActive
+            ? () => unawaited(_setShortcut(enable: false))
+            : null,
+        onCopyText: _dictationState?.transcript == null
+            ? null
+            : () => unawaited(_copyDictation()),
+        onRefreshHistory: _store == null
+            ? null
+            : () => unawaited(_loadHistory()),
+        onLoadMoreHistory: _historyNext == null
+            ? null
+            : () => unawaited(_loadHistory(older: true)),
+        onOpenHistory: _store == null
+            ? null
+            : (id) => unawaited(_openHistory(id)),
+        onCopyHistory: _historyText == null
+            ? null
+            : () => unawaited(_copyHistory()),
+        onRefreshAudio: _store == null ? null : () => unawaited(_loadAudio()),
+        onMoreAudio: _audioNext == null
+            ? null
+            : () => unawaited(_loadAudio(more: true)),
+        onTranscribeAudio: _canTranscribeSavedAudio
+            ? (id) => unawaited(_dictationFlow!.transcribeSavedAudio(id))
+            : null,
+        onOpenDevelopmentPreview: kDebugMode
+            ? () => setState(() => _showDeveloper = true)
+            : null,
+      );
+      final services = _services(presentation, presentationCallbacks);
+      return MaterialApp(
+        theme: voiceWeaveTheme(),
+        home: _WithPermissions(
+          settings: _aiSettings,
+          child: RepaintBoundary(
+            key: _debugShotKey,
+            child: services == null
+                ? const Center(child: Text('Opening the workspace…'))
+                : Material(
+                    child: StackApp(services: services, page: _debugPage),
+                  ),
+          ),
+        ),
+      );
+    }
+    return MaterialApp(
+      theme: voiceWeaveTheme(),
+      home: Scaffold(
+        appBar: AppBar(
+          title: const Text('VoiceWeave development checks'),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => setState(() => _showDeveloper = false),
+          ),
+        ),
+        body: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Development preview. Private recording and transcription are disabled.',
+              ),
+              Text(
+                _openingWorkspace
+                    ? 'Preparing local workspace...'
+                    : _store != null
+                    ? 'Local workspace initialized; privacy verification pending.'
+                    : _workspaceError ?? 'Local workspace not opened.',
+              ),
+              if (!_openingWorkspace && _store == null)
+                ElevatedButton(
+                  onPressed: _openWorkspace,
+                  child: Text(
+                    _workspaceAttempted
+                        ? 'Retry local workspace'
+                        : 'Open local workspace',
+                  ),
+                ),
+              Text(
+                _selectedModel == 'parakeet-ultra'
+                    ? 'Model: Parakeet Ultra'
+                    : _selectedModel == 'whisperkit-vaani'
+                    ? 'Model: WhisperKit (Vaani-selected model)'
+                    : 'Model settings unavailable',
+              ),
+              if (_modelError != null) Text(_modelError!),
+              ElevatedButton(
+                onPressed: _transcribing
+                    ? null
+                    : () => _selectModel('parakeet-ultra'),
+                child: const Text('Use Parakeet Ultra'),
+              ),
+              ElevatedButton(
+                onPressed: _transcribing
+                    ? null
+                    : () => _selectModel('whisperkit-vaani'),
+                child: const Text('Use WhisperKit'),
+              ),
+              ElevatedButton(
+                onPressed: _transcribing ? null : _transcribePublicSample,
+                child: Text(
+                  _transcribing
+                      ? 'Transcribing...'
+                      : 'Transcribe a public sample',
+                ),
+              ),
+              if (_sampleTranscript != null) Text(_sampleTranscript!),
+              if (_sampleError != null) Text(_sampleError!),
+              ElevatedButton(
+                onPressed: () => setState(() => _showChecks = !_showChecks),
+                child: Text(_showChecks ? 'Hide setup checks' : 'Setup checks'),
+              ),
+              if (_showChecks) ...[
+                ElevatedButton(
+                  onPressed: _running ? null : _runAll,
+                  child: Text(
+                    _running ? 'Running checks...' : 'Run non-capture checks',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ElevatedButton(
+                  onPressed: () => _runCheck('requestMicPermission'),
+                  child: const Text('Request microphone permission'),
+                ),
+                ElevatedButton(
+                  onPressed: () =>
+                      _runCheck('requestScreenRecordingPermission'),
+                  child: const Text('Request screen and system audio access'),
+                ),
+                ElevatedButton(
+                  onPressed: () => _runCheck('requestAccessibilityPermission'),
+                  child: const Text('Request access to insert text'),
+                ),
+                ElevatedButton(
+                  onPressed: _running
+                      ? null
+                      : () => _runCheck('registerHotkey'),
+                  child: const Text('Register Cmd+Shift+V'),
+                ),
+                ElevatedButton(
+                  onPressed: _running ? null : _checkSystemAudio,
+                  child: const Text('Check system audio signal'),
+                ),
+                const Text(
+                  'Screen access can reveal your screen. '
+                  'Text insertion needs Accessibility access. '
+                  'The audio check measures system sound without saving it.',
+                ),
+                const SizedBox(height: 16),
+                Expanded(
+                  child: ListView(
+                    children: _results.entries
+                        .map(
+                          (e) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Text(
+                              '${e.key}: ${jsonEncode(e.value)}',
+                              style: const TextStyle(
+                                fontFamily: 'Menlo',
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  ModelChoice _modelChoice(String id, String label) {
+    final present = _modelFiles[id] == true;
+    const verified = true;
+    return ModelChoice(
+      id: id,
+      label: label,
+      enabled: present && verified,
+      unavailableReason: !verified
+          ? 'Not available yet.'
+          : present
+          ? null
+          : 'Model files are missing or not checked yet.',
+    );
+  }
+}
+
+/// Puts the permission status strip above the main window content.
+class _WithPermissions extends StatelessWidget {
+  const _WithPermissions({required this.settings, required this.child});
+
+  final AiSettings? settings;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = this.settings;
+    if (settings == null) return child;
+    return Column(
+      children: [
+        PermissionsStrip(settings: settings),
+        Expanded(child: child),
+      ],
+    );
+  }
+}

@@ -1,0 +1,5 @@
+import 'package:flutter/foundation.dart';
+
+/// Debug builds only: lets the file-driven review harness switch the open
+/// meeting's tab in whichever UI is running (0 summary, 1 notes, 2 transcript).
+final debugMeetingTab = ValueNotifier<int>(0);
