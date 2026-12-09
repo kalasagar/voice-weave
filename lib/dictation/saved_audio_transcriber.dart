@@ -81,7 +81,7 @@ class SavedAudioTranscriber {
       );
       if (available != true) {
         throw const StorageFailure(
-          'Private transcription is unavailable until local processing and quality checks pass.',
+          'Recording is off. You haven\'t agreed to the recording terms yet. Agree in Settings > Privacy & data to use transcription.',
         );
       }
       _checkCancelled();

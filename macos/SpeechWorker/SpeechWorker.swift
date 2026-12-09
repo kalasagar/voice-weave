@@ -139,7 +139,7 @@ private final class SpeechWorker: NSObject, SpeechWorkerProtocol {
     guard CaptureSafety.privateCaptureVerified, CaptureSafety.privateTranscriptionVerified,
           CaptureSafety.transcriptionModelIsVerified(model) else {
       CaptureSafety.setWorkerSession(authorized: false)
-      reply("This model is unavailable. Turn on Personal-use mode in Settings and choose Parakeet.")
+      reply("This model is unavailable. Agree to the recording terms in Settings > Privacy & data and choose Parakeet.")
       return
     }
     guard modelsBookmark.count <= 1024 * 1024 else {

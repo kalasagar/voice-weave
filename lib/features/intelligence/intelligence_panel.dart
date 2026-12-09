@@ -68,7 +68,7 @@ class _IntelligencePanelState extends State<IntelligencePanel> {
           false;
       if (!allowed) {
         throw const _Blocked(
-          'Turn on Personal-use mode in Settings before using a local model.',
+          'Agree to the recording terms in Settings > Privacy & data before using a local model.',
         );
       }
       final healthy = await _memoryNormal();

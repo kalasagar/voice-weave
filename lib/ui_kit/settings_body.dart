@@ -140,7 +140,12 @@ class _SettingsBodyState extends State<SettingsBody> {
                 ),
                 'privacy' => Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [_heading('Privacy & data'), const _Privacy()],
+                  children: [
+                    _heading('Privacy & data'),
+                    _RecordingTerms(settings: s.settings),
+                    const SizedBox(height: 16),
+                    const _Privacy(),
+                  ],
                 ),
                 'appearance' => _Appearance(services: s),
                 _ => Column(
@@ -372,6 +377,126 @@ class _Appearance extends StatelessWidget {
   }
 }
 
+/// The one-time agreement that unlocks recording and dictation. Voice Weave
+/// cannot verify consent, so the user takes responsibility for it here.
+class _RecordingTerms extends StatelessWidget {
+  const _RecordingTerms({required this.settings});
+
+  final AiSettings settings;
+
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  static String _date(String? iso) {
+    final d = DateTime.tryParse(iso ?? '')?.toLocal();
+    return d == null ? '' : ' on ${d.day} ${_months[d.month - 1]} ${d.year}';
+  }
+
+  Widget _point(String text) => Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 6, right: 10),
+          child: Icon(Icons.circle, size: 5, color: muted),
+        ),
+        Expanded(child: Text(text, style: const TextStyle(height: 1.4))),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: settings,
+    builder: (context, _) {
+      final agreed = settings.recordingConsent;
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: agreed ? line : amber,
+            width: agreed ? 1 : 1.5,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Recording terms',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                agreed
+                    ? Pill(
+                        'Agreed${_date(settings.consentAt)}',
+                        color: green,
+                        fill: const Color(0x1F1B7F3B),
+                      )
+                    : const Pill(
+                        'Not agreed: recording is off',
+                        color: amber,
+                        fill: Color(0x1FB26A00),
+                      ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Voice Weave records calls, meetings and your voice. Before you '
+              'record, make sure everyone who can be heard knows and agrees. '
+              'You are responsible for following the laws and policies that '
+              'apply to you.',
+              style: TextStyle(height: 1.4),
+            ),
+            _point(
+              'Audio and transcripts stay on this Mac, encrypted. Nothing is '
+              'uploaded or shared.',
+            ),
+            _point(
+              'Summaries use only transcript text, and only if you allow '
+              'GitHub Copilot in Summaries. Otherwise a local model is used.',
+            ),
+            _point('No analytics, no accounts, no telemetry.'),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'I agree to get consent from everyone I record',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                Switch(
+                  value: agreed,
+                  onChanged: (v) => settings.update(recordingConsent: v),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
 class _Privacy extends StatelessWidget {
   const _Privacy();
 
@@ -582,11 +707,37 @@ class _General extends StatelessWidget {
             final left = Column(children: [summaries, speech]);
             final right = Column(
               children: [
+                ListenableBuilder(
+                  listenable: st,
+                  builder: (context, _) => _sectionCard('Recording terms', [
+                    _row(
+                      st.recordingConsent
+                          ? 'You agreed to get consent'
+                          : 'Recording is off',
+                      st.recordingConsent
+                          ? 'Everything stays on this Mac'
+                          : 'Agree once to use dictation and meeting recording',
+                      InkWell(
+                        onTap: () => onGo('privacy'),
+                        child: Pill(
+                          st.recordingConsent ? 'Review' : 'Agree',
+                          color: st.recordingConsent ? accent : amber,
+                          fill: st.recordingConsent
+                              ? soft
+                              : const Color(0x1FB26A00),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
                 _sectionCard('Meetings', [
                   _row(
                     'Ask when a call starts',
                     'Per-app rules: ask, always record or never',
-                    _toggle(st.detectMeetings, (v) => st.update(detectMeetings: v)),
+                    _toggle(
+                      st.detectMeetings,
+                      (v) => st.update(detectMeetings: v),
+                    ),
                   ),
                   _row(
                     'Call apps and login',
@@ -674,27 +825,31 @@ class _MeetingTogglesState extends State<_MeetingToggles> {
     }
   }
 
-  Widget _optionRow(String title, String sub, Widget trailing, {bool top = true}) =>
-      Container(
-        decoration: BoxDecoration(
-          border: top ? const Border(top: BorderSide(color: line)) : null,
+  Widget _optionRow(
+    String title,
+    String sub,
+    Widget trailing, {
+    bool top = true,
+  }) => Container(
+    decoration: BoxDecoration(
+      border: top ? const Border(top: BorderSide(color: line)) : null,
+    ),
+    padding: const EdgeInsets.fromLTRB(18, 10, 14, 10),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+              Text(sub, style: const TextStyle(fontSize: 12.5, color: muted)),
+            ],
+          ),
         ),
-        padding: const EdgeInsets.fromLTRB(18, 10, 14, 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text(sub, style: const TextStyle(fontSize: 12.5, color: muted)),
-                ],
-              ),
-            ),
-            trailing,
-          ],
-        ),
-      );
+        trailing,
+      ],
+    ),
+  );
 
   BoxDecoration get _card => BoxDecoration(
     color: Colors.white,
@@ -821,7 +976,10 @@ class _MeetingTogglesState extends State<_MeetingToggles> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(app.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(
+                  app.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
                 Text(sub, style: const TextStyle(fontSize: 12.5, color: muted)),
               ],
             ),
@@ -830,13 +988,15 @@ class _MeetingTogglesState extends State<_MeetingToggles> {
             showSelectedIcon: false,
             segments: const [
               ButtonSegment(value: CallRule.ask, label: Text('Ask')),
-              ButtonSegment(value: CallRule.always, label: Text('Always record')),
+              ButtonSegment(
+                value: CallRule.always,
+                label: Text('Always record'),
+              ),
               ButtonSegment(value: CallRule.never, label: Text('Never')),
             ],
             selected: {rule},
-            onSelectionChanged: (v) => st.update(
-              appRules: {...st.appRules, app.id: v.first.name},
-            ),
+            onSelectionChanged: (v) =>
+                st.update(appRules: {...st.appRules, app.id: v.first.name}),
           ),
         ],
       ),

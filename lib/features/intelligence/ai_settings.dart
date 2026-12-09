@@ -41,6 +41,11 @@ class AiSettings extends ChangeNotifier {
 
   /// Per call app: 'ask' (default), 'always' or 'never', keyed by CallApp.id.
   Map<String, String> appRules = {};
+
+  /// The one-time agreement to the recording terms; recording stays off
+  /// until it is given.
+  bool recordingConsent = false;
+  String? consentAt;
   String templateId = defaultTemplateId;
   List<SummaryTemplate> templates = builtInTemplates;
 
@@ -81,6 +86,10 @@ class AiSettings extends ChangeNotifier {
           settings.commitmentsRail = raw['commitmentsRail'] != false;
           settings.developerTools = raw['developerTools'] == true;
           settings.developmentChecks = raw['developmentChecks'] == true;
+          settings.recordingConsent = raw['recordingConsent'] == true;
+          if (raw['consentAt'] is String) {
+            settings.consentAt = raw['consentAt'] as String;
+          }
           final rules = raw['appRules'];
           if (rules is Map) {
             settings.appRules = {
@@ -147,6 +156,7 @@ class AiSettings extends ChangeNotifier {
     bool? developerTools,
     bool? developmentChecks,
     Map<String, String>? appRules,
+    bool? recordingConsent,
   }) async {
     this.provider = provider ?? this.provider;
     if (copilotConfirmed != null) copilotDecided = true;
@@ -164,6 +174,10 @@ class AiSettings extends ChangeNotifier {
     this.developerTools = developerTools ?? this.developerTools;
     this.developmentChecks = developmentChecks ?? this.developmentChecks;
     this.appRules = appRules ?? this.appRules;
+    if (recordingConsent != null && recordingConsent != this.recordingConsent) {
+      this.recordingConsent = recordingConsent;
+      consentAt = recordingConsent ? DateTime.now().toIso8601String() : null;
+    }
     notifyListeners();
     try {
       await _file.parent.create(recursive: true);
@@ -185,6 +199,8 @@ class AiSettings extends ChangeNotifier {
           'developerTools': this.developerTools,
           'developmentChecks': this.developmentChecks,
           'appRules': this.appRules,
+          'recordingConsent': this.recordingConsent,
+          'consentAt': consentAt,
         }),
       );
     } catch (_) {

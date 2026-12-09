@@ -88,7 +88,7 @@ enum MeetingCaptureError: Error, LocalizedError {
     case .alreadyRunning:
       return "A capture is already running or not yet confirmed stopped. Stop it before starting another."
     case .privacyNotVerified:
-      return "Private recording is unavailable until protected storage and local-only processing are verified."
+      return "Recording is off. You haven't agreed to the recording terms yet. Agree in Settings > Privacy & data to use dictation and meeting recording."
     case .unavailableOnThisSystem(let detail), .sourceChanged(let detail),
       .sourceNotAudioCapable(let detail), .permissionDenied(let detail),
       .backendFailure(let detail), .stopUnconfirmed(let detail):

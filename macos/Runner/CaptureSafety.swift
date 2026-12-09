@@ -8,9 +8,8 @@ enum CaptureSafety {
   private static let lock = NSLock()
   private static var workerSessionAuthorized = false
 
-  /// The operator's own switch, off by default. It declares that the content is the
-  /// operator's own non-work audio; work or customer content still needs separate
-  /// Security/Privacy approval and participant consent.
+  /// The user's one-time agreement to the recording terms (consent of everyone
+  /// they record, applicable law and policy), off by default. Set from Settings.
   static var personalUseEnabled: Bool {
     UserDefaults.standard.bool(forKey: personalUseKey)
   }

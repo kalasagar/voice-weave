@@ -36,7 +36,7 @@ extension DictationError: LocalizedError {
     case .microphonePermissionDenied: return "Microphone access is denied or restricted."
     case .microphonePermissionNotDetermined: return "Microphone access has not been requested yet."
     case .privacyNotVerified:
-      return "Private recording is unavailable until protected storage and local-only processing are verified."
+      return "Recording is off. You haven't agreed to the recording terms yet. Agree in Settings > Privacy & data to use dictation and meeting recording."
     case .noInputDevice: return "No microphone input is available."
     case .alreadyRecording: return "A dictation capture is already running."
     case .notRecording: return "No dictation capture is running."

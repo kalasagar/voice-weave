@@ -469,27 +469,6 @@ class SettingsPanel extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  'Personal-use mode',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Required for recording. Use only your own non-work audio.',
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('I will only use my own non-work audio'),
-                value: state.personalUseEnabled,
-                onChanged:
-                    state.personalUseBusy ||
-                        callbacks.onPersonalUseChanged == null
-                    ? null
-                    : callbacks.onPersonalUseChanged,
-              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Insert my vocabulary and clean-up'),

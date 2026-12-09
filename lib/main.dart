@@ -124,7 +124,7 @@ class _MainAppState extends State<MainApp> {
   DictationFlowState? _dictationState;
   bool _dictationReady = false;
   String _dictationReadiness =
-      'Turn on Personal-use mode in Settings to enable dictation.';
+      'Agree to the recording terms in Settings > Privacy & data to enable dictation.';
   bool _changingShortcut = false;
   bool _shortcutMayBeActive = false;
   String? _shortcutMessage;
@@ -823,6 +823,14 @@ class _MainAppState extends State<MainApp> {
         _aiSettings = aiSettings;
         aiSettings.addListener(_syncDeveloper);
         _syncDeveloper();
+        var lastConsent = aiSettings.recordingConsent;
+        aiSettings.addListener(() {
+          if (aiSettings.recordingConsent != lastConsent) {
+            lastConsent = aiSettings.recordingConsent;
+            unawaited(_syncConsent());
+          }
+        });
+        unawaited(_syncConsent());
         _autopilot = MeetingAutopilot(
           store: store,
           transcription: _meetingTranscription!,
@@ -966,7 +974,7 @@ class _MainAppState extends State<MainApp> {
             modelReady == true &&
             _modelFiles[model] == true;
         _dictationReadiness = available != true
-            ? 'Turn on Personal-use mode in Settings to enable dictation.'
+            ? 'Agree to the recording terms in Settings > Privacy & data to enable dictation.'
             : modelReady != true
             ? 'This model is unavailable. Choose Parakeet in Settings.'
             : _modelFiles[model] != true
@@ -1279,6 +1287,23 @@ class _MainAppState extends State<MainApp> {
     } on MissingPluginException {
       if (mounted)
         setState(() => _modelError = 'System Settings is unavailable.');
+    }
+  }
+
+  /// Mirrors the Settings agreement into the native recording gate.
+  Future<void> _syncConsent() async {
+    final want = _aiSettings?.recordingConsent ?? false;
+    for (var attempt = 0; attempt < 10; attempt++) {
+      try {
+        await _dictationChannel.invokeMethod<bool>('setPersonalUse', want);
+        if (mounted) setState(() => _personalUse = want);
+        await _refreshDictationReadiness();
+        return;
+      } on MissingPluginException {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      } on PlatformException {
+        return;
+      }
     }
   }
 
@@ -1606,10 +1631,9 @@ class _MainAppState extends State<MainApp> {
             _dictationFlow?.vocabularyReplacementsEnabled ?? false,
         personalUseBusy: _personalUseBusy,
         privacyNote: _personalUse
-            ? 'Personal-use mode is on. Everything stays on this Mac. Do not '
-                  'use work or customer audio.'
-            : 'Recording and transcription are off. Turn on Personal-use '
-                  'mode in Settings to use them with your own non-work audio.',
+            ? 'Recording terms agreed. Audio and transcripts stay on this Mac.'
+            : 'Recording and transcription are off until you agree to the '
+                  'recording terms in Settings > Privacy & data.',
         savedAudio: [
           for (final asset in _savedAudio)
             SavedAudioEntry(
@@ -1634,9 +1658,6 @@ class _MainAppState extends State<MainApp> {
           }
         },
         onModelSelected: _canChangeModel ? _selectModel : null,
-        onPersonalUseChanged: _canChangeModel
-            ? (value) => unawaited(_setPersonalUse(value))
-            : null,
         onVocabularyReplacementsChanged: _dictationFlow == null
             ? null
             : (value) => setState(
