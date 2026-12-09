@@ -79,7 +79,10 @@ class AiSettingsCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 4),
-                  Text(text, style: const TextStyle(fontSize: 12.5, color: muted)),
+                  Text(
+                    text,
+                    style: const TextStyle(fontSize: 12.5, color: muted),
+                  ),
                   const SizedBox(height: 8),
                   extra,
                 ],
@@ -111,24 +114,28 @@ class AiSettingsCard extends StatelessWidget {
     ),
   );
 
-  Widget _option(String title, String sub, bool value, ValueChanged<bool> on) =>
-      Container(
-        padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text(sub, style: const TextStyle(fontSize: 12.5, color: muted)),
-                ],
-              ),
-            ),
-            Switch(value: value, onChanged: on),
-          ],
+  Widget _option(
+    String title,
+    String sub,
+    bool value,
+    ValueChanged<bool> on,
+  ) => Container(
+    padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+              Text(sub, style: const TextStyle(fontSize: 12.5, color: muted)),
+            ],
+          ),
         ),
-      );
+        Switch(value: value, onChanged: on),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {

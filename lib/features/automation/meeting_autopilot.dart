@@ -50,6 +50,16 @@ class MeetingAutopilot extends ChangeNotifier {
   AutopilotStatus _status = const AutopilotStatus(AutopilotStage.idle);
   bool _running = false;
 
+  /// True when the last failure was a temporary one (memory pressure), so
+  /// the queue should wait and try again instead of giving up.
+  bool lastFailureRetryable = false;
+
+  static bool looksLikeMemoryPressure(String? text) =>
+      text != null &&
+      RegExp(r'memory.{0,12}pressure', caseSensitive: false).hasMatch(text);
+
+  bool get isBusy => _running;
+
   /// Commitments proposed by the last run, for the "ready" message.
   int lastCommitmentCount = 0;
   ({String meetingId, String title, DateTime startedAt})? _last;
@@ -82,29 +92,35 @@ class MeetingAutopilot extends ChangeNotifier {
     );
   }
 
-  Future<void> run({
+  /// Returns true when every step finished.
+  Future<bool> run({
     required String meetingId,
     required String title,
     required DateTime startedAt,
   }) async {
-    if (_running) return;
+    if (_running) {
+      lastFailureRetryable = true;
+      return false;
+    }
     _running = true;
+    lastFailureRetryable = false;
+    var ok = false;
     _last = (meetingId: meetingId, title: title, startedAt: startedAt);
     try {
       _set(AutopilotStage.transcribing, 'Transcribing the recording…');
       await _transcription.transcribeMeeting(meetingId);
       final transcription = _transcription.state;
       if (transcription.phase != MeetingTranscriptionPhase.done) {
-        _set(
-          AutopilotStage.error,
-          transcription.message ?? 'The recording could not be transcribed.',
-        );
-        return;
+        final why =
+            transcription.message ?? 'The recording could not be transcribed.';
+        lastFailureRetryable = looksLikeMemoryPressure(why);
+        _set(AutopilotStage.error, why);
+        return false;
       }
       await _openMeeting(meetingId, title, startedAt);
       if (!_settings.autoProcessMeetings) {
         _set(AutopilotStage.done, 'Transcript ready.');
-        return;
+        return true;
       }
       _set(
         AutopilotStage.summarizing,
@@ -135,17 +151,24 @@ class MeetingAutopilot extends ChangeNotifier {
             : 'Transcript and summary are ready. The follow-up draft failed; '
                   'open the meeting to retry.',
       );
+      ok = true;
     } on LocalModelFailure catch (e) {
+      lastFailureRetryable =
+          e.kind == LocalModelFailureKind.memoryPressure ||
+          looksLikeMemoryPressure(e.message);
       _set(AutopilotStage.error, 'The summary failed: ${e.message}');
     } on MeetingIntelligenceFailure catch (e) {
+      lastFailureRetryable = looksLikeMemoryPressure(e.message);
       _set(AutopilotStage.error, 'The summary failed: ${e.message}');
     } on StorageFailure catch (e) {
+      lastFailureRetryable = looksLikeMemoryPressure(e.message);
       _set(AutopilotStage.error, e.message);
     } catch (_) {
       _set(AutopilotStage.error, 'Something went wrong after recording.');
     } finally {
       _running = false;
     }
+    return ok;
   }
 
   /// Summarizes an already-transcribed meeting again with [template], adds

@@ -67,6 +67,7 @@ class DictationFlow {
     required this.onState,
     required this.onTranscriptSaved,
     required this.onAudioSaved,
+    this.onDeferred,
   }) : _store = store,
        _transcriber = SavedAudioTranscriber(store) {
     _controller = DictationController(
@@ -80,6 +81,10 @@ class DictationFlow {
   final void Function(DictationFlowState) onState;
   final void Function() onTranscriptSaved;
   final void Function() onAudioSaved;
+
+  /// Called with the audio asset id when transcription could not run because
+  /// the Mac is short of memory, so the audio can be queued and done later.
+  final void Function(String assetId)? onDeferred;
   final EncryptedMeetingStore _store;
   final SavedAudioTranscriber _transcriber;
   static const _channel = MethodChannel('voiceweave/dictation');
@@ -214,7 +219,10 @@ class DictationFlow {
   }
 
   /// Reuses a finalized standalone recording with the currently selected model.
-  Future<void> transcribeSavedAudio(String assetId) async {
+  Future<void> transcribeSavedAudio(
+    String assetId, {
+    bool fromQueue = false,
+  }) async {
     if (_controller.activeAssetId != null || _finishing) return;
     if (_state.phase != DictationPhase.ready &&
         _state.phase != DictationPhase.review &&
@@ -259,7 +267,7 @@ class DictationFlow {
         reason: asset.interruptionReason,
       );
       _lastAudio = audio;
-      await _transcribe(audio);
+      await _transcribe(audio, fromQueue: fromQueue);
     } catch (error) {
       _set(DictationPhase.error, _message(error));
     }
@@ -415,7 +423,11 @@ class DictationFlow {
     }
   }
 
-  Future<void> _transcribe(DictationOutcome audio, {String? modelId}) async {
+  Future<void> _transcribe(
+    DictationOutcome audio, {
+    String? modelId,
+    bool fromQueue = false,
+  }) async {
     _cancelTranscription = false;
     _set(
       DictationPhase.transcribing,
@@ -458,7 +470,22 @@ class DictationFlow {
       );
       await _savePendingTranscript();
     } catch (error) {
-      await _releaseAfterFailure(_message(error));
+      var message = _message(error);
+      final memoryBusy = RegExp(
+        r'memory.{0,12}pressure',
+        caseSensitive: false,
+      ).hasMatch('$error $message');
+      final handler = onDeferred;
+      if (memoryBusy &&
+          !fromQueue &&
+          !_cancelTranscription &&
+          handler != null) {
+        handler(audio.assetId);
+        message =
+            'The Mac is short of memory. Your audio is saved and queued; '
+            'it will be transcribed automatically.';
+      }
+      await _releaseAfterFailure(message);
     }
   }
 

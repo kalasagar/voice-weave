@@ -1,0 +1,247 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+enum JobKind { meeting, dictation }
+
+enum JobResult {
+  done,
+
+  /// A temporary condition (memory pressure, another job running). The job
+  /// stays queued and is tried again, without counting as a failure.
+  retryLater,
+  failed,
+}
+
+/// One piece of work waiting for the speech and summary steps.
+class QueueJob {
+  QueueJob({
+    required this.kind,
+    required this.id,
+    this.title = '',
+    DateTime? addedAt,
+    this.failed = false,
+    this.message,
+  }) : addedAt = addedAt ?? DateTime.now();
+
+  final JobKind kind;
+
+  /// Meeting id, or the dictation's audio asset id.
+  final String id;
+  final String title;
+  final DateTime addedAt;
+  bool failed;
+  String? message;
+
+  Map<String, Object?> toJson() => {
+    'kind': kind.name,
+    'id': id,
+    'title': title,
+    'addedAt': addedAt.toIso8601String(),
+    'failed': failed,
+    'message': message,
+  };
+
+  static QueueJob? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final kind = JobKind.values.where((k) => k.name == raw['kind']);
+    final id = raw['id'];
+    if (kind.isEmpty || id is! String) return null;
+    return QueueJob(
+      kind: kind.first,
+      id: id,
+      title: raw['title'] is String ? raw['title'] as String : '',
+      addedAt: DateTime.tryParse('${raw['addedAt']}'),
+      failed: raw['failed'] == true,
+      message: raw['message'] as String?,
+    );
+  }
+}
+
+typedef JobRunner = Future<({JobResult result, String? message})> Function(
+  QueueJob job,
+);
+
+/// Everything that needs the speech model or a summary goes through here,
+/// one job at a time in the order it arrived, so nothing is dropped when the
+/// Mac is busy. Jobs are saved to disk and survive a restart. A job that
+/// hits memory pressure waits and is retried; any other failure is kept,
+/// marked failed, until the user retries it.
+class ProcessingQueue extends ChangeNotifier {
+  ProcessingQueue({
+    required this.runner,
+    required this.memoryNormal,
+    File? file,
+    this.retryDelay = const Duration(seconds: 30),
+  }) : _file = file;
+
+  final JobRunner runner;
+  final Future<bool> Function() memoryNormal;
+  final Duration retryDelay;
+  File? _file;
+
+  final List<QueueJob> _jobs = [];
+  bool _pumping = false;
+  bool _disposed = false;
+  Timer? _wake;
+
+  /// Jobs in the order they will run, failed ones last.
+  List<QueueJob> get jobs => List.unmodifiable(_jobs);
+  List<QueueJob> get waiting => [
+    for (final j in _jobs)
+      if (!j.failed) j,
+  ];
+  List<QueueJob> get failedJobs => [
+    for (final j in _jobs)
+      if (j.failed) j,
+  ];
+
+  QueueJob? get current => _current;
+  QueueJob? _current;
+
+  /// Why the queue is holding, for the status line; null when it is moving.
+  String? holdReason;
+
+  Future<File> _storage() async {
+    final existing = _file;
+    if (existing != null) return existing;
+    final dir = await getApplicationSupportDirectory();
+    return _file = File('${dir.path}/VoiceWeave/processing_queue.json');
+  }
+
+  /// Reads saved jobs and starts working through them.
+  Future<void> load() async {
+    try {
+      final file = await _storage();
+      if (await file.exists()) {
+        final raw = jsonDecode(await file.readAsString());
+        if (raw is List) {
+          for (final item in raw) {
+            final job = QueueJob.fromJson(item);
+            if (job != null && !_has(job.kind, job.id)) _jobs.add(job);
+          }
+        }
+      }
+    } catch (_) {
+      // An unreadable queue file starts empty; the audio itself is kept.
+    }
+    notifyListeners();
+    unawaited(_pump());
+  }
+
+  bool _has(JobKind kind, String id) =>
+      _jobs.any((j) => j.kind == kind && j.id == id);
+
+  /// Adds a job at the back. The same job is never queued twice.
+  Future<void> enqueue(QueueJob job) async {
+    if (_has(job.kind, job.id)) {
+      await retry(job.kind, job.id);
+      return;
+    }
+    _jobs.add(job);
+    await _save();
+    notifyListeners();
+    unawaited(_pump());
+  }
+
+  /// Puts a failed job back in line and wakes the queue.
+  Future<void> retry(JobKind kind, String id) async {
+    for (final j in _jobs) {
+      if (j.kind == kind && j.id == id && j.failed) {
+        j
+          ..failed = false
+          ..message = null;
+      }
+    }
+    await _save();
+    notifyListeners();
+    unawaited(_pump());
+  }
+
+  Future<void> retryAllFailed() async {
+    for (final j in _jobs) {
+      j
+        ..failed = false
+        ..message = null;
+    }
+    await _save();
+    notifyListeners();
+    unawaited(_pump());
+  }
+
+  Future<void> _save() async {
+    try {
+      final file = await _storage();
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode([for (final j in _jobs) j.toJson()]));
+    } catch (_) {
+      // The queue still works in memory for this run.
+    }
+  }
+
+  Future<void> _pump() async {
+    if (_pumping || _disposed) return;
+    _pumping = true;
+    _wake?.cancel();
+    try {
+      while (!_disposed) {
+        final next = _jobs.where((j) => !j.failed).firstOrNull;
+        if (next == null) break;
+        if (!await memoryNormal()) {
+          holdReason = 'Waiting for memory to free up';
+          notifyListeners();
+          if (!await _sleepOrStop()) return;
+          continue;
+        }
+        holdReason = null;
+        _current = next;
+        notifyListeners();
+        final outcome = await runner(next);
+        _current = null;
+        switch (outcome.result) {
+          case JobResult.done:
+            _jobs.remove(next);
+          case JobResult.failed:
+            next
+              ..failed = true
+              ..message = outcome.message;
+            // Failed jobs go to the back so they never block the rest.
+            _jobs
+              ..remove(next)
+              ..add(next);
+          case JobResult.retryLater:
+            holdReason = outcome.message ?? 'Waiting to try again';
+            notifyListeners();
+            await _save();
+            if (!await _sleepOrStop()) return;
+            continue;
+        }
+        holdReason = null;
+        await _save();
+        notifyListeners();
+      }
+    } finally {
+      _pumping = false;
+      _current = null;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Waits [retryDelay] before the next try. Returns false when disposed.
+  Future<bool> _sleepOrStop() async {
+    final done = Completer<void>();
+    _wake = Timer(retryDelay, done.complete);
+    await done.future;
+    return !_disposed;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _wake?.cancel();
+    super.dispose();
+  }
+}

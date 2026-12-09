@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../features/automation/meeting_autopilot.dart';
 import '../features/calendar/eventkit_calendar_source.dart';
 import '../features/intelligence/ai_settings.dart';
+import '../features/queue/processing_queue.dart';
 import '../features/meeting_capture/meeting_capture_controller.dart';
 import '../features/meeting_detection/meeting_detection_controller.dart';
 import '../features/memory/memory_controller.dart';
@@ -48,6 +49,7 @@ class AppServices {
     required this.memory,
     required this.settings,
     required this.autopilot,
+    required this.queue,
     required this.board,
     required this.capture,
     required this.detection,
@@ -63,6 +65,9 @@ class AppServices {
   final MemoryController memory;
   final AiSettings settings;
   final MeetingAutopilot autopilot;
+
+  /// Work waiting for the speech model or a summary, run in order.
+  final ProcessingQueue queue;
   final CommitmentsBoard board;
   final MeetingCaptureController capture;
   final MeetingDetectionController detection;

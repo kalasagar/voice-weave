@@ -426,8 +426,52 @@ class _StackAppState extends State<StackApp> {
     if (mounted) setState(() => _page = 'meetings');
   }
 
+  /// One line for the queue: what is waiting and why, or what failed.
+  Widget _queueStrip() {
+    final q = s.queue;
+    final waiting = q.waiting.length;
+    final failed = q.failedJobs.length;
+    final text = [
+      if (waiting > 0)
+        '$waiting waiting in line'
+            '${q.holdReason == null ? '' : ': ${q.holdReason}. Retrying automatically'}',
+      if (failed > 0) '$failed could not be finished',
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(26, 8, 26, 0),
+      child: Row(
+        children: [
+          Icon(
+            failed > 0 && waiting == 0
+                ? Icons.error_outline
+                : Icons.hourglass_top,
+            size: 14,
+            color: failed > 0 && waiting == 0 ? red : muted,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: failed > 0 && waiting == 0 ? red : muted,
+              ),
+            ),
+          ),
+          if (failed > 0)
+            TextButton(onPressed: q.retryAllFailed, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+
   Widget _strips() => ListenableBuilder(
-    listenable: Listenable.merge([s.autopilot, s.capture, s.detection]),
+    listenable: Listenable.merge([
+      s.autopilot,
+      s.capture,
+      s.detection,
+      s.queue,
+    ]),
     builder: (_, _) {
       final stage = s.autopilot.status.stage;
       final busy =
@@ -446,6 +490,8 @@ class _StackAppState extends State<StackApp> {
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
               child: MeetingCaptureView(s.capture),
             ),
+          if (s.queue.waiting.isNotEmpty || s.queue.failedJobs.isNotEmpty)
+            _queueStrip(),
           if (busy || stage == AutopilotStage.error)
             Padding(
               padding: const EdgeInsets.fromLTRB(26, 8, 26, 0),

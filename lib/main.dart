@@ -16,6 +16,7 @@ import 'dictation/dictation_flow.dart';
 import 'features/calendar/eventkit_calendar_source.dart';
 import 'features/commitments/commitments_controller.dart';
 import 'features/automation/meeting_autopilot.dart';
+import 'features/queue/processing_queue.dart';
 import 'dictation/saved_audio_transcriber.dart';
 import 'features/menubar/menubar_controller.dart';
 import 'core_app/debug_seed.dart';
@@ -136,6 +137,7 @@ class _MainAppState extends State<MainApp> {
   MeetingTranscriptionController? _meetingTranscription;
   AiSettings? _aiSettings;
   MeetingAutopilot? _autopilot;
+  ProcessingQueue? _queue;
   StreamSubscription<String>? _finishedSub;
   MeetingDetectionController? _detection;
   StreamSubscription<DetectedMeeting>? _recordRequestSub;
@@ -795,6 +797,10 @@ class _MainAppState extends State<MainApp> {
         selectedModel: () => _selectedModel,
         onTranscriptSaved: () => unawaited(_loadHistory()),
         onAudioSaved: () => unawaited(_loadAudio()),
+        onDeferred: (assetId) => unawaited(
+          _queue?.enqueue(QueueJob(kind: JobKind.dictation, id: assetId)) ??
+              Future.value(),
+        ),
         onState: (state) {
           if (mounted) {
             final previous = _dictationState?.phase;
@@ -911,6 +917,26 @@ class _MainAppState extends State<MainApp> {
           ),
         );
         if (aiSettings.detectMeetings) unawaited(detection.enable());
+        final queue = ProcessingQueue(
+          memoryNormal: () async {
+            try {
+              return await _dictationChannel.invokeMethod<bool>(
+                    'memoryPressureNormal',
+                  ) ??
+                  false;
+            } on PlatformException {
+              return false;
+            } on MissingPluginException {
+              return false;
+            }
+          },
+          runner: _runQueuedJob,
+        );
+        _queue = queue;
+        queue.addListener(() {
+          if (mounted) setState(() {});
+        });
+        unawaited(queue.load().then((_) => _recoverUnfinishedDictations()));
         _finishedSub = _meetingCapture!.finishedMeetings.listen(
           (meetingId) => unawaited(_runAfterRecording(meetingId)),
         );
@@ -1210,8 +1236,7 @@ class _MainAppState extends State<MainApp> {
       DictationPhase.stopping ||
       DictationPhase.transcribing ||
       DictationPhase.saving => 'Transcribing…',
-      DictationPhase.error ||
-      DictationPhase.saveFailed =>
+      DictationPhase.error || DictationPhase.saveFailed =>
         _dictationState!.message.isEmpty
             ? 'Something went wrong'
             : _dictationState!.message,
@@ -1224,11 +1249,94 @@ class _MainAppState extends State<MainApp> {
   Future<void> _runAfterRecording(String meetingId) async {
     _meetingTranscription?.precomputed =
         _meetingCapture?.liveCommits ?? const {};
-    await _autopilot!.run(
-      meetingId: meetingId,
-      title: 'Meeting',
-      startedAt: DateTime.now(),
+    // Queued rather than run directly, so a busy Mac or a second call that
+    // ends meanwhile never drops this one.
+    await _queue?.enqueue(
+      QueueJob(kind: JobKind.meeting, id: meetingId, title: 'Meeting'),
     );
+  }
+
+  /// Puts recent microphone recordings that never got a transcript (for
+  /// example after a memory-pressure failure) back in line, so nothing said
+  /// in the last day is lost. Runs once at start-up.
+  Future<void> _recoverUnfinishedDictations() async {
+    final store = _store;
+    final queue = _queue;
+    if (store == null || queue == null) return;
+    try {
+      final audio = await store.listAudioAssets(null, limit: 10);
+      final cutoff = DateTime.now().subtract(const Duration(hours: 24));
+      final candidates = [
+        for (final a in audio.assets)
+          if (a.sourceKind == AudioSourceKind.microphone &&
+              a.meetingId == null &&
+              a.state == AudioRegistrationState.ready &&
+              a.registeredAt.isAfter(cutoff))
+            a,
+      ];
+      if (candidates.isEmpty) return;
+      final done = <String>{};
+      final page = await store.listDictationTranscripts(limit: 25);
+      for (final t in page.transcripts) {
+        done.add((await store.readDictationTranscript(t.id)).assetId);
+      }
+      for (final a in candidates.reversed) {
+        if (done.contains(a.id)) continue;
+        await queue.enqueue(QueueJob(kind: JobKind.dictation, id: a.id));
+      }
+    } catch (_) {
+      // Recovery is best effort; the audio stays saved either way.
+    }
+  }
+
+  /// Runs one queued job. Temporary trouble (memory pressure, another step
+  /// still running) asks the queue to wait; anything else marks it failed.
+  Future<({JobResult result, String? message})> _runQueuedJob(
+    QueueJob job,
+  ) async {
+    const waiting = (
+      result: JobResult.retryLater,
+      message: 'Waiting for memory to free up',
+    );
+    switch (job.kind) {
+      case JobKind.meeting:
+        final autopilot = _autopilot;
+        if (autopilot == null || autopilot.isBusy) return waiting;
+        final ok = await autopilot.run(
+          meetingId: job.id,
+          title: job.title.isEmpty ? 'Meeting' : job.title,
+          startedAt: job.addedAt,
+        );
+        if (ok) return (result: JobResult.done, message: null);
+        return autopilot.lastFailureRetryable
+            ? waiting
+            : (result: JobResult.failed, message: autopilot.status.message);
+      case JobKind.dictation:
+        final flow = _dictationFlow;
+        final phase = flow?.state.phase;
+        final idle =
+            phase == DictationPhase.ready ||
+            phase == DictationPhase.review ||
+            phase == DictationPhase.error;
+        if (flow == null || !idle) {
+          return (
+            result: JobResult.retryLater,
+            message: 'Waiting for dictation to finish',
+          );
+        }
+        final before = flow.state;
+        await flow.transcribeSavedAudio(job.id, fromQueue: true);
+        final after = flow.state;
+        if (identical(before, after)) return waiting;
+        if (after.phase == DictationPhase.review ||
+            after.phase == DictationPhase.ready) {
+          _menuBar?.toast('A queued dictation is ready in Dictation');
+          return (result: JobResult.done, message: null);
+        }
+        return MeetingAutopilot.looksLikeMemoryPressure(after.message)
+            ? waiting
+            : (result: JobResult.failed, message: after.message);
+    }
   }
 
   Future<void> _copyLastDictation() async {
@@ -1552,6 +1660,7 @@ class _MainAppState extends State<MainApp> {
     final memory = _memory;
     final settings = _aiSettings;
     final autopilot = _autopilot;
+    final queue = _queue;
     final board = _commitmentsBoard;
     final capture = _meetingCapture;
     final detection = _detection;
@@ -1562,6 +1671,7 @@ class _MainAppState extends State<MainApp> {
         memory == null ||
         settings == null ||
         autopilot == null ||
+        queue == null ||
         board == null ||
         capture == null ||
         detection == null ||
@@ -1576,6 +1686,7 @@ class _MainAppState extends State<MainApp> {
       memory: memory,
       settings: settings,
       autopilot: autopilot,
+      queue: queue,
       board: board,
       capture: capture,
       detection: detection,
@@ -1872,4 +1983,3 @@ class _MainAppState extends State<MainApp> {
     );
   }
 }
-
