@@ -25,6 +25,9 @@ class DictationInfo {
     required this.items,
     required this.onCopy,
     required this.onToggle,
+    this.hasMore = false,
+    this.loadingMore = false,
+    this.onLoadMore,
   });
 
   /// "Ready", "Listening…", "Transcribing…" and so on.
@@ -33,8 +36,12 @@ class DictationInfo {
   /// True while a dictation is recording or being processed.
   final bool active;
 
-  /// The last ten dictations.
+  /// The dictations loaded so far, newest first. [hasMore] says older ones
+  /// can be loaded with [onLoadMore].
   final List<DictationEntry> items;
+  final bool hasMore;
+  final bool loadingMore;
+  final VoidCallback? onLoadMore;
   final void Function(String id) onCopy;
   final VoidCallback onToggle;
 }

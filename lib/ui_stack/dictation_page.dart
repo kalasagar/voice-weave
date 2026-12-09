@@ -132,7 +132,6 @@ class DictationPage extends StatelessWidget {
     builder: (context, _) {
       final q = services.queue;
       final jobs = q.recent;
-      if (jobs.isEmpty) return const SizedBox.shrink();
       Widget row(QueueJob j) {
         final done = q.isDone(j);
         final running = identical(q.current, j);
@@ -189,7 +188,14 @@ class DictationPage extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 16),
         child: _card(
           title: 'QUEUE',
-          child: Column(children: [for (final j in jobs) row(j)]),
+          child: jobs.isEmpty
+              ? const Text(
+                  'Nothing waiting. Every recording has been transcribed. '
+                  'If the Mac is short of memory, recordings wait here and '
+                  'finish on their own.',
+                  style: TextStyle(color: muted, height: 1.4),
+                )
+              : Column(children: [for (final j in jobs) row(j)]),
         ),
       );
     },
@@ -444,7 +450,7 @@ class DictationPage extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'LAST 10 DICTATIONS',
+                  'ALL DICTATIONS',
                   style: TextStyle(
                     fontSize: 11,
                     letterSpacing: .8,
@@ -468,7 +474,7 @@ class DictationPage extends StatelessWidget {
               style: TextStyle(color: muted),
             ),
           ),
-        for (final e in d.items.take(10))
+        for (final e in d.items)
           Container(
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: line)),
@@ -499,6 +505,14 @@ class DictationPage extends StatelessWidget {
                   onPressed: () => d.onCopy(e.id),
                 ),
               ],
+            ),
+          ),
+        if (d.hasMore)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            child: TextButton(
+              onPressed: d.loadingMore ? null : d.onLoadMore,
+              child: Text(d.loadingMore ? 'Loading…' : 'Show older dictations'),
             ),
           ),
       ],

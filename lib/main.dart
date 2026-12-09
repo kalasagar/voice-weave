@@ -1527,7 +1527,11 @@ class _MainAppState extends State<MainApp> {
       );
       if (!mounted || request != _historyRequest) return;
       setState(() {
-        _history = page.transcripts;
+        // Older pages are added below the ones already shown, so the list
+        // grows into the full history instead of replacing it.
+        _history = older
+            ? [..._history, ...page.transcripts]
+            : page.transcripts;
         _historyNext = page.nextBeforeId;
         _historyMessage = page.transcripts.isEmpty
             ? 'No saved transcripts.'
@@ -1705,9 +1709,12 @@ class _MainAppState extends State<MainApp> {
             phase == DictationPhase.recording ||
             phase == DictationPhase.preparing,
         items: [
-          for (final d in _history.take(10))
+          for (final d in _history)
             (id: d.id, text: d.preview, at: d.createdAt.toLocal()),
         ],
+        hasMore: _historyNext != null,
+        loadingMore: _historyLoading,
+        onLoadMore: () => unawaited(_loadHistory(older: true)),
         onCopy: (id) => unawaited(_copyDictationById(id)),
         onToggle: () => unawaited(_dictationAction()),
       ),
