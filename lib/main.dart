@@ -1164,10 +1164,16 @@ class _MainAppState extends State<MainApp> {
         _fnStartedDictation = false;
         await _dictationAction();
       } else if (phase == DictationPhase.ready ||
-          phase == DictationPhase.review) {
+          phase == DictationPhase.review ||
+          phase == DictationPhase.error) {
+        // After an error Fn must still start a fresh dictation, not go dead.
         _fnStartedDictation = true;
         _pasteDictation = true;
-        await _dictationAction();
+        if (phase == DictationPhase.error) {
+          await flow.start();
+        } else {
+          await _dictationAction();
+        }
       }
     } else if (event == 'up' && _fnStartedDictation) {
       final held = DateTime.now().difference(_fnDownAt ?? DateTime.now());
@@ -1197,7 +1203,10 @@ class _MainAppState extends State<MainApp> {
       DictationPhase.transcribing ||
       DictationPhase.saving => 'Transcribing…',
       DictationPhase.error ||
-      DictationPhase.saveFailed => 'Something went wrong',
+      DictationPhase.saveFailed =>
+        _dictationState!.message.isEmpty
+            ? 'Something went wrong'
+            : _dictationState!.message,
       _ => 'Ready',
     };
   }
