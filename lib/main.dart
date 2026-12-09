@@ -563,6 +563,62 @@ class _MainAppState extends State<MainApp> {
               );
             case 'dictate':
               unawaited(_dictationAction());
+            case 'fakedict':
+              // Screenshots only: invented dictations shown without storage.
+              {
+                final now = DateTime.now();
+                const raw = [
+                  (
+                    'uh can you send the revised launch plan to the partners before friday and uh loop in finance',
+                    'Can you send the revised launch plan to the partners before Friday and loop in Finance?',
+                    4,
+                  ),
+                  (
+                    'note to self the q4 review needs a slide on pria is hiring plan',
+                    'Note to self: the Q4 review needs a slide on Priya\'s hiring plan.',
+                    22,
+                  ),
+                  (
+                    'thanks for the quick turnaround I I will look at it tonight',
+                    'Thanks for the quick turnaround. I will look at it tonight.',
+                    55,
+                  ),
+                  (
+                    'remind me to book the offsite venue um by end of week',
+                    'Remind me to book the offsite venue by end of week.',
+                    190,
+                  ),
+                  (
+                    'the sequel cipher migration is done and tests are green',
+                    'The SQLCipher migration is done and tests are green.',
+                    1500,
+                  ),
+                ];
+                setState(() {
+                  _history = [
+                    for (final (i, r) in raw.indexed)
+                      DictationTranscriptSummary(
+                        id: 'fake$i',
+                        modelId: 'mock',
+                        createdAt: now
+                            .subtract(Duration(minutes: r.$3))
+                            .toUtc(),
+                        isPartial: false,
+                        preview: r.$1,
+                      ),
+                  ];
+                  _historyNext = null;
+                  _entries = [
+                    for (final (i, r) in raw.indexed)
+                      (
+                        id: 'fake$i',
+                        text: r.$2,
+                        original: r.$1,
+                        at: now.subtract(Duration(minutes: r.$3)),
+                      ),
+                  ];
+                });
+              }
             case 'vocabseed':
               for (final v in const [
                 ('pria, prea, pree ya', 'Priya Raman'),

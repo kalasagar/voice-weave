@@ -197,7 +197,11 @@ class CommitmentLine extends StatelessWidget {
                           : null,
                     ),
                   ),
-                  ItemQuote(store: store, itemId: item.id),
+                  ItemQuote(
+                    key: ValueKey(item.id),
+                    store: store,
+                    itemId: item.id,
+                  ),
                 ],
               ),
             ),

@@ -12,7 +12,7 @@
   <img alt="Built with" src="https://img.shields.io/badge/built%20with-Flutter%20%2B%20Swift-0B5CF0">
   <img alt="Privacy" src="https://img.shields.io/badge/privacy-local--first-12D9C0">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey">
-  <img alt="Status" src="https://img.shields.io/badge/status-early%20preview-orange">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.0-1F5F64">
 </p>
 
 # Voice Weave
@@ -33,23 +33,53 @@ Most meeting tools stop at a transcript. The useful part is what people agreed t
 - **Works where you already are.** Dictation pastes at your cursor in any app. Meetings are captured from system audio, so Zoom, Teams, Meet or a browser tab all work.
 - **Yours to shape.** Summary templates are plain markdown files. Vocabulary and spoken corrections teach it your names and terms.
 
+## What is new in 2.0
+
+- **A redesigned app.** An icon rail, a top bar with search (⌘K), and one page per job: Inbox, Meetings, Dictation, Vocabulary, Prepare and Settings.
+- **A processing queue.** Recordings are transcribed one at a time, in order, and nothing is dropped when your Mac is busy. Work that hits memory pressure waits and retries by itself. Anything that fails shows which step stopped and can be retried from that step.
+- **Dictation history you can use.** Every dictation is shown cleaned up (fillers out, your vocabulary applied), with the original one click away, search, and a Failed tab.
+- **Per-app call rules.** Choose Ask, Always record or Never for Zoom, Teams, Slack huddles, Google Meet, FaceTime, Webex and Discord. Open Voice Weave at login so no call is missed.
+- **Choices on the floating bar.** When a call is detected, the bar offers Record now, Always, Not now, and a menu with Never.
+- **A recording-terms agreement.** One clear, one-time agreement that you will get consent from everyone you record. Recording stays off until you agree.
+- **Smarter vocabulary.** Names heard several ways (Priya, Pria, Prea) are grouped into one suggestion you confirm.
+- **Calendar-aware Prepare.** See the next seven days and write a short brief for any event.
+- **Redesigned settings.** Summaries, Speech, Meetings, Permissions, Privacy & data, and Appearance, each on its own page. The old permission status strip is gone; Permissions now lives in Settings.
+
 ## Features
 
 ### Commitments inbox
 
-One card per meeting. Accept or reject each proposed commitment with a tick or a cross, or decide a whole meeting at once. Accepted items become **Mine** or **Follow up**. Select several and open a GitHub Copilot CLI session with them as context.
+One card per meeting. Accept or reject each proposed commitment with a tick or a cross, or decide a whole meeting at once. Accepted items become **Mine** or **Follow up**. Each line shows the quote it came from. Select several and open a GitHub Copilot CLI session with them as context.
 
-### Call detection
+<p align="center">
+  <img src="assets/screenshots/inbox.png" alt="The commitments inbox: one card per meeting, with a tick or a cross for each proposed commitment" width="900">
+</p>
 
-When a meeting app is in a call, Voice Weave asks once: "Record this meeting?" The prompt clears itself if you ignore it, and recording stops when the call's audio ends.
+### Call detection and rules
+
+When a meeting app is in a call, Voice Weave asks once on the floating bar: Record now, Always for this app, or Not now. Rules are kept per app in Settings, and recording stops when the call's audio ends.
 
 <p align="center">
   <img src="assets/screenshots/call-prompt.png" alt="Prompt shown when a call is detected: Record this meeting?" width="900">
 </p>
 
-### Dictation anywhere
+<p align="center">
+  <img src="assets/screenshots/call-rules.png" alt="Settings, Meetings: open at login and an Ask, Always record or Never rule for each call app" width="900">
+</p>
 
-Hold **Fn** to talk, or tap it to start and tap again to stop. The text is cleaned up (fillers, stutters, "scratch that"), pasted where your cursor is, and copied. A small floating bar shows that it is listening, and the last ten dictations are one click from being copied again.
+### Dictation anywhere, with a queue
+
+Hold **Fn** to talk, or tap it to start and tap again to stop. The text is cleaned up (fillers, stutters, "scratch that"), pasted where your cursor is, and copied. A small floating bar shows that it is listening.
+
+The Dictation page shows the queue (waiting, working, failed, done) with each recording's steps: Recorded, Transcribed, Cleaned up, Saved. A failed recording keeps its audio and can be retried from the step that stopped. **All dictations** lists everything you have said, newest first, with search.
+
+<p align="center">
+  <img src="assets/screenshots/dictation.png" alt="Dictation: hold-to-talk, the processing queue with per-step status, and the latest dictations" width="900">
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/dictations-all.png" alt="All dictations: search, All, Failed and Today tabs, and Show original on each entry" width="900">
+</p>
 
 <p align="center">
   <img src="assets/screenshots/floater.png" alt="The floating bar: a live waveform while dictating, and a one-tap prompt to record a detected call" width="640">
@@ -60,7 +90,7 @@ Hold **Fn** to talk, or tap it to start and tap again to stop. The text is clean
 Every meeting has four tabs: **Commitments**, **Summary**, **Notes** and **Transcript**. Summaries follow a template (general notes, customer call, design review, 1:1, incident review, or your own) with timestamps back into the transcript. Type "shorter, only decisions" under a summary to refine it.
 
 <p align="center">
-  <img src="assets/screenshots/meeting-summary.png" alt="A meeting summary with notes, decisions and action items" width="900">
+  <img src="assets/screenshots/meeting-summary.png" alt="A meeting summary with in brief, key points, decisions, action items and open questions" width="900">
 </p>
 
 <p align="center">
@@ -73,23 +103,35 @@ The microphone and the far end of the call are recorded separately, so lines are
 
 ### Vocabulary and spoken corrections
 
-Add names and terms, and the tool learns how they are often misheard. Spoken corrections such as "scratch that" or "A, no, B" are applied automatically.
+Add names and terms, and the tool learns how they are often misheard. Spoken corrections such as "scratch that" or "A, no, B" are applied automatically. Suggestions come from your own meetings, with similar-sounding names grouped.
+
+<p align="center">
+  <img src="assets/screenshots/vocabulary.png" alt="Vocabulary: written forms, the ways each is heard, a live try-it box, and suggestions from meetings" width="900">
+</p>
 
 ### Settings that run once
 
-Pick a summary provider, a template and a speech model once. Everything after that is automatic.
+Pick a summary provider (GitHub Copilot or a local model), a template and a speech model once. Everything after that is automatic.
 
 <p align="center">
-  <img src="assets/screenshots/settings.png" alt="Settings: summary provider, templates, speech model, vocabulary" width="900">
+  <img src="assets/screenshots/settings-summaries.png" alt="Settings, Summaries: provider cards, template cards and after-meeting options" width="900">
 </p>
 
-> The screenshots are of the running app using invented meetings and people. No real conversations are shown or stored in this repository.
+### Recording terms
+
+Recording and dictation are off until you agree, once, to get consent from everyone you record. Voice Weave cannot verify consent, so the agreement is yours to keep.
+
+<p align="center">
+  <img src="assets/screenshots/recording-terms.png" alt="Settings, Privacy and data: the recording terms agreement and what leaves this Mac" width="900">
+</p>
+
+> The screenshots are of the running app using invented meetings, people and dictations. No real conversations are shown or stored in this repository.
 
 ## How it works
 
-1. **Detect.** A native monitor notices a meeting app playing and capturing call audio, and asks once.
+1. **Detect.** A native monitor notices a meeting app playing and capturing call audio, and applies your per-app rule or asks once.
 2. **Capture.** System audio and your microphone are recorded as separate tracks into an encrypted store.
-3. **Transcribe.** Speech recognition runs on the device (Parakeet through Core ML; Whisper optional) in a sandboxed worker with no network access.
+3. **Queue and transcribe.** Jobs run one at a time, in order, and are saved to disk. Speech recognition runs on the device (Parakeet through Core ML; Whisper optional) in a sandboxed worker with no network access.
 4. **Summarize.** Text, never audio, goes to the GitHub Copilot CLI after a one-time confirmation, or to a local model through Ollama. Citations are checked against the transcript and unsupported claims are dropped.
 5. **Propose.** Commitments are extracted with their source quote and land in the inbox for you to accept or reject.
 
@@ -112,7 +154,9 @@ No analytics, no accounts and no telemetry. This repository contains no real mee
 
 ## Status
 
-Early preview, tested on one Apple-silicon Mac with debug builds. Working today: dictation, saved-audio transcription, meeting transcripts, Copilot and local summaries, the commitments inbox, call detection and the floating bar. Not yet verified on real multi-person calls: the live committed transcript, speaker separation, and the full automatic flow end to end. Release signing and notarization are untested.
+Version 2.0, tested on one Apple-silicon Mac with debug builds. Working today: dictation with a queue and history, meeting transcripts, Copilot and local summaries, the commitments inbox, call detection with per-app rules, the floating bar, vocabulary suggestions and Prepare.
+
+Not yet verified on real multi-person calls: the live committed transcript, speaker separation, and the full automatic flow end to end. Always-record and Never rules and the notification buttons were not exercised on a live call. Release signing and notarization are untested.
 
 ## Build (macOS, Apple silicon)
 
@@ -134,8 +178,9 @@ Speech models are not included. Place them under
 
 - Release signing and notarization, then a downloadable build
 - Verification on real multi-person calls; speaker names
+- A stored "cleaned up" step with its own retry
+- Vocabulary usage counts and custom shortcuts
 - Better commitment wording: owner, action and due date
-- Calendar-aware meeting preparation
 - Windows
 
 ## Contributing
@@ -179,13 +224,13 @@ domain availability are not checked.
 | Platform channels | `voiceweave/<area>` | e.g. `voiceweave/calendar`, `voiceweave/meetingdetect` |
 | User data | `~/Library/Application Support/com.voiceweave.voiceweave/` | Derived from the bundle ID |
 | Models and settings | `~/Library/Application Support/VoiceWeave/` | Existing path, kept so current data keeps working |
-| UI concept | `Stack` (`lib/ui_stack/`) | The commitments inbox layout |
+| UI | `lib/ui_stack/` | The 2.0 interface: rail, top bar and pages |
 
 ## Layout
 
 - `lib/core_app/`: services the UI binds to (no widgets)
 - `lib/ui_stack/`, `lib/ui_kit/`: the interface
-- `lib/features/`: capture, transcription, summaries, commitments, vocabulary
+- `lib/features/`: capture, transcription, summaries, commitments, vocabulary, the processing queue (`queue/`) and call rules (`meeting_detection/`)
 - `lib/storage/`: encrypted meeting store
 - `macos/Runner/`, `macos/SpeechWorker/`: native capture, detection, floater and the
   sandboxed speech worker
