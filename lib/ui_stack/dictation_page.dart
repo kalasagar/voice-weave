@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core_app/app_services.dart';
+import '../features/queue/processing_queue.dart';
 import '../features/automation/meeting_autopilot.dart';
 import '../ui_kit/ds.dart';
 import '../ui_kit/recording_terms.dart';
@@ -99,6 +100,7 @@ class DictationPage extends StatelessWidget {
                 );
                 final right = Column(
                   children: [
+                    _queue(),
                     _history(d),
                     const SizedBox(height: 16),
                     _styles(),
@@ -123,6 +125,75 @@ class DictationPage extends StatelessWidget {
       },
     );
   }
+
+  /// Work waiting for the speech model, newest first, with where each stands.
+  Widget _queue() => ListenableBuilder(
+    listenable: services.queue,
+    builder: (context, _) {
+      final q = services.queue;
+      final jobs = q.recent;
+      if (jobs.isEmpty) return const SizedBox.shrink();
+      Widget row(QueueJob j) {
+        final done = q.isDone(j);
+        final running = identical(q.current, j);
+        final (label, color, fill) = done
+            ? ('Done', green, const Color(0x1F1B7F3B))
+            : j.failed
+            ? ('Failed', red, const Color(0x1FB3261E))
+            : running
+            ? ('Transcribing', accent, soft)
+            : ('Waiting', amber, const Color(0x1FB26A00));
+        final what = j.kind == JobKind.dictation
+            ? 'Dictation'
+            : (j.title.isEmpty ? 'Meeting' : j.title);
+        return Container(
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: line)),
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      what,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      done
+                          ? 'Recorded ${_ago(j.addedAt)}. Transcribed and saved.'
+                          : j.failed
+                          ? 'Recorded ${_ago(j.addedAt)}. ${j.message ?? 'Could not be finished.'}'
+                          : running
+                          ? 'Recorded ${_ago(j.addedAt)}. Working on it now.'
+                          : 'Recorded ${_ago(j.addedAt)}. ${q.holdReason ?? 'Next in line.'}',
+                      style: const TextStyle(fontSize: 12, color: muted),
+                    ),
+                  ],
+                ),
+              ),
+              if (j.failed)
+                TextButton(
+                  onPressed: () => q.retry(j.kind, j.id),
+                  child: const Text('Retry'),
+                ),
+              Pill(label, color: color, fill: fill),
+            ],
+          ),
+        );
+      }
+
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: _card(
+          title: 'QUEUE',
+          child: Column(children: [for (final j in jobs) row(j)]),
+        ),
+      );
+    },
+  );
 
   Widget _card({String? title, required Widget child, double pad = 18}) =>
       Container(

@@ -25,6 +25,7 @@ class QueueJob {
     DateTime? addedAt,
     this.failed = false,
     this.message,
+    this.finishedAt,
   }) : addedAt = addedAt ?? DateTime.now();
 
   final JobKind kind;
@@ -36,6 +37,9 @@ class QueueJob {
   bool failed;
   String? message;
 
+  /// Set once the job is finished (done or given up on).
+  DateTime? finishedAt;
+
   Map<String, Object?> toJson() => {
     'kind': kind.name,
     'id': id,
@@ -43,6 +47,7 @@ class QueueJob {
     'addedAt': addedAt.toIso8601String(),
     'failed': failed,
     'message': message,
+    'finishedAt': finishedAt?.toIso8601String(),
   };
 
   static QueueJob? fromJson(Object? raw) {
@@ -57,6 +62,7 @@ class QueueJob {
       addedAt: DateTime.tryParse('${raw['addedAt']}'),
       failed: raw['failed'] == true,
       message: raw['message'] as String?,
+      finishedAt: DateTime.tryParse('${raw['finishedAt']}'),
     );
   }
 }
@@ -84,6 +90,8 @@ class ProcessingQueue extends ChangeNotifier {
   File? _file;
 
   final List<QueueJob> _jobs = [];
+  final List<QueueJob> _finished = [];
+  static const _keepFinished = 12;
   bool _pumping = false;
   bool _disposed = false;
   Timer? _wake;
@@ -99,6 +107,17 @@ class ProcessingQueue extends ChangeNotifier {
       if (j.failed) j,
   ];
 
+  /// Everything the user may want to see, newest first: running, waiting,
+  /// failed and recently finished jobs.
+  List<QueueJob> get recent {
+    final all = [..._jobs, ..._finished];
+    all.sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    return all;
+  }
+
+  /// True for a job that finished successfully (it is in the finished list).
+  bool isDone(QueueJob job) => _finished.contains(job);
+
   QueueJob? get current => _current;
   QueueJob? _current;
 
@@ -109,7 +128,11 @@ class ProcessingQueue extends ChangeNotifier {
     final existing = _file;
     if (existing != null) return existing;
     final dir = await getApplicationSupportDirectory();
-    return _file = File('${dir.path}/VoiceWeave/processing_queue.json');
+    // The mock-data build must never read or write the real queue.
+    const mock = bool.fromEnvironment('VW_MOCK');
+    return _file = File(
+      '${dir.path}/VoiceWeave/processing_queue${mock ? '-mock' : ''}.json',
+    );
   }
 
   /// Reads saved jobs and starts working through them.
@@ -118,10 +141,17 @@ class ProcessingQueue extends ChangeNotifier {
       final file = await _storage();
       if (await file.exists()) {
         final raw = jsonDecode(await file.readAsString());
-        if (raw is List) {
-          for (final item in raw) {
+        final pending = raw is Map ? raw['jobs'] : raw;
+        if (pending is List) {
+          for (final item in pending) {
             final job = QueueJob.fromJson(item);
             if (job != null && !_has(job.kind, job.id)) _jobs.add(job);
+          }
+        }
+        if (raw is Map && raw['finished'] is List) {
+          for (final item in raw['finished'] as List) {
+            final job = QueueJob.fromJson(item);
+            if (job != null) _finished.add(job);
           }
         }
       }
@@ -141,6 +171,7 @@ class ProcessingQueue extends ChangeNotifier {
       await retry(job.kind, job.id);
       return;
     }
+    _finished.removeWhere((j) => j.kind == job.kind && j.id == job.id);
     _jobs.add(job);
     await _save();
     notifyListeners();
@@ -176,7 +207,12 @@ class ProcessingQueue extends ChangeNotifier {
     try {
       final file = await _storage();
       await file.parent.create(recursive: true);
-      await file.writeAsString(jsonEncode([for (final j in _jobs) j.toJson()]));
+      await file.writeAsString(
+        jsonEncode({
+          'jobs': [for (final j in _jobs) j.toJson()],
+          'finished': [for (final j in _finished) j.toJson()],
+        }),
+      );
     } catch (_) {
       // The queue still works in memory for this run.
     }
@@ -204,6 +240,12 @@ class ProcessingQueue extends ChangeNotifier {
         switch (outcome.result) {
           case JobResult.done:
             _jobs.remove(next);
+            next.finishedAt = DateTime.now();
+            _finished.add(next);
+            _finished.sort((a, b) => b.addedAt.compareTo(a.addedAt));
+            if (_finished.length > _keepFinished) {
+              _finished.removeRange(_keepFinished, _finished.length);
+            }
           case JobResult.failed:
             next
               ..failed = true

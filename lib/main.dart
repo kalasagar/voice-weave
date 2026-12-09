@@ -1282,7 +1282,13 @@ class _MainAppState extends State<MainApp> {
       }
       for (final a in candidates.reversed) {
         if (done.contains(a.id)) continue;
-        await queue.enqueue(QueueJob(kind: JobKind.dictation, id: a.id));
+        await queue.enqueue(
+          QueueJob(
+            kind: JobKind.dictation,
+            id: a.id,
+            addedAt: a.registeredAt.toLocal(),
+          ),
+        );
       }
     } catch (_) {
       // Recovery is best effort; the audio stays saved either way.
