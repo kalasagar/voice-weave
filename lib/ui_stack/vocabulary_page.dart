@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core_app/toaster.dart';
+
 import '../core_app/app_services.dart';
 import '../core_app/debug_hooks.dart';
 import '../features/personalization/personalization_controller.dart';
@@ -341,7 +343,18 @@ class _VocabularyPageState extends State<VocabularyPage> {
                 IconButton(
                   tooltip: 'Remove',
                   icon: const Icon(Icons.delete_outline, size: 18),
-                  onPressed: () => controller.removeVocabularyTerm(t),
+                  onPressed: () async {
+                    final removed = await controller.removeVocabularyTerm(t);
+                    if (!removed) return;
+                    Toaster.instance.show(
+                      'Removed "${t.term}"',
+                      actionLabel: 'Undo',
+                      onAction: () => controller.addVocabularyTerm(
+                        term: t.term,
+                        spokenForm: t.spokenForm,
+                      ),
+                    );
+                  },
                 ),
               ],
             ),

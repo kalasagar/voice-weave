@@ -141,7 +141,11 @@ class CommitmentLine extends StatelessWidget {
           Icons.close,
           red,
           'Reject',
-          () => board.setStatus(item, 'dropped'),
+          () => board.setStatusUndoable(
+            [item],
+            'dropped',
+            'Rejected 1 commitment',
+          ),
         ),
       ],
       'open' => [
@@ -153,7 +157,11 @@ class CommitmentLine extends StatelessWidget {
           Icons.close,
           red,
           'Reject',
-          () => board.setStatus(item, 'dropped'),
+          () => board.setStatusUndoable(
+            [item],
+            'dropped',
+            'Rejected 1 commitment',
+          ),
         ),
       ],
       'mine' || 'followup' => [

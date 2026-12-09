@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Deleting a meeting is one dialog that lists what goes (recording, transcript lines, commitments), offers audio only or the whole meeting with an option to also delete its commitments, closes itself, confirms with a toast and opens the next meeting.
+- Rejecting commitments, removing a vocabulary word and dismissing a failed queue job now show an Undo toast instead of acting silently.
+
+### Added
+- Select mode on Meetings, and an "empty recordings" banner with Review, to delete several meetings at once.
+- Delete a single dictation (text and audio) from All dictations.
+- Dismiss for failed queue jobs; dismissed recordings are not re-queued at start-up.
+
+### Fixed
+- The old delete sheet could stay open, dimmed and empty, after a meeting was deleted.
+
 ## 2.0.0
 
 A redesigned app, a processing queue, and clearer privacy.

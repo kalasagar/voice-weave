@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core_app/app_services.dart';
+import '../core_app/toaster.dart';
 import '../features/queue/processing_queue.dart';
 import '../ui_kit/ds.dart';
 
@@ -150,6 +151,48 @@ class _DictationsPageState extends State<DictationsPage> {
     );
   }
 
+  Future<void> _confirmDelete(DictationEntry e) async {
+    final shown = e.text.length > 120
+        ? '${e.text.substring(0, 120)}\u2026'
+        : e.text;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this dictation?'),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('\u201c$shown\u201d', style: const TextStyle(height: 1.4)),
+              const SizedBox(height: 10),
+              const Text(
+                'This removes the text and its audio from this Mac. It cannot '
+                'be undone. Backups and system caches are not securely erased.',
+                style: TextStyle(fontSize: 12.5, color: muted),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep it'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: red),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete dictation'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final gone = await widget.services.dictation.onDelete!(e.id);
+    if (gone) Toaster.instance.show('Dictation deleted.');
+  }
+
   Widget _box(List<Widget> children) => Container(
     width: double.infinity,
     padding: const EdgeInsets.fromLTRB(18, 6, 18, 12),
@@ -197,6 +240,18 @@ class _DictationsPageState extends State<DictationsPage> {
                 ],
               ),
             ),
+            TextButton(
+              onPressed: () async {
+                await q.dismiss(j.kind, j.id);
+                Toaster.instance.show(
+                  'Dismissed. The audio is kept.',
+                  actionLabel: 'Undo',
+                  onAction: () => q.undismiss(j.kind, j.id),
+                );
+              },
+              child: const Text('Dismiss'),
+            ),
+            const SizedBox(width: 6),
             OutlinedButton(
               onPressed: () => q.retry(j.kind, j.id),
               child: const Text('Retry from here'),
@@ -296,6 +351,12 @@ class _DictationsPageState extends State<DictationsPage> {
                 label: const Text('Copy'),
                 onPressed: () => d.onCopy(e.id),
               ),
+              if (d.onDelete != null)
+                IconButton(
+                  tooltip: 'Delete this dictation',
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  onPressed: () => _confirmDelete(e),
+                ),
             ],
           ),
         ),

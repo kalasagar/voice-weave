@@ -34,6 +34,7 @@ class DictationInfo {
     this.hasMore = false,
     this.loadingMore = false,
     this.onLoadMore,
+    this.onDelete,
   });
 
   /// "Ready", "Listening…", "Transcribing…" and so on.
@@ -48,6 +49,9 @@ class DictationInfo {
   final bool hasMore;
   final bool loadingMore;
   final VoidCallback? onLoadMore;
+
+  /// Deletes one dictation (text and audio). Returns true when it is gone.
+  final Future<bool> Function(String id)? onDelete;
   final void Function(String id) onCopy;
   final VoidCallback onToggle;
 }

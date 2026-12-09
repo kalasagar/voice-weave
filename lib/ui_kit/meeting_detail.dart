@@ -7,7 +7,7 @@ import '../core_app/app_services.dart';
 import '../core_app/debug_hooks.dart';
 import 'ds.dart';
 import '../features/intelligence/meeting_summary_tab.dart';
-import '../features/memory/meeting_deletion_panel.dart';
+import 'meeting_delete.dart';
 import '../features/memory/transcript_page.dart';
 
 const _muted = Color(0xFF6B7780);
@@ -37,13 +37,29 @@ class _MeetingDetailState extends State<MeetingDetail> {
   void initState() {
     super.initState();
     debugMeetingTab.addListener(_fromHarness);
+    debugUiAction.addListener(_uiHarness);
   }
 
   void _fromHarness() => setState(() => _tab = debugMeetingTab.value);
 
+  void _uiHarness() {
+    final open = widget.services.memory.open;
+    if (debugUiAction.value == 'delnow' && open != null) {
+      // Harness: the same delete and follow-up steps, without the dialog.
+      final sv = widget.services;
+      sv.store
+          .deleteMeeting(open.id, choices: const {})
+          .then((_) => afterMeetingDeleted(sv, open.id, open.title, true));
+    }
+    if (debugUiAction.value == 'deldlg' && open != null) {
+      showMeetingDelete(context, widget.services, open.id, open.title);
+    }
+  }
+
   @override
   void dispose() {
     debugMeetingTab.removeListener(_fromHarness);
+    debugUiAction.removeListener(_uiHarness);
     _saveTimer?.cancel();
     _notes.dispose();
     super.dispose();
@@ -187,17 +203,11 @@ class _MeetingDetailState extends State<MeetingDetail> {
                   IconButton(
                     icon: const Icon(Icons.delete_outline, size: 18),
                     tooltip: 'Delete meeting',
-                    onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (_) => Dialog(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: MeetingDeletionPanel(
-                            store: s.store,
-                            memory: s.memory,
-                          ),
-                        ),
-                      ),
+                    onPressed: () => showMeetingDelete(
+                      context,
+                      s,
+                      meeting.id,
+                      meeting.title,
                     ),
                   ),
                 ],

@@ -16,6 +16,7 @@ import 'dictation/dictation_flow.dart';
 import 'features/calendar/eventkit_calendar_source.dart';
 import 'features/commitments/commitments_controller.dart';
 import 'features/automation/meeting_autopilot.dart';
+import 'core_app/toaster.dart';
 import 'features/queue/processing_queue.dart';
 import 'dictation/saved_audio_transcriber.dart';
 import 'features/menubar/menubar_controller.dart';
@@ -563,6 +564,28 @@ class _MainAppState extends State<MainApp> {
               );
             case 'dictate':
               unawaited(_dictationAction());
+            case 'toast':
+              Toaster.instance.show(
+                'Rejected 1 commitment',
+                actionLabel: 'Undo',
+                onAction: () {},
+                duration: const Duration(seconds: 30),
+              );
+            case 'ui':
+              debugUiAction.value = '';
+              debugUiAction.value = parts[1];
+            case 'seedempty':
+              // Throwaway database only: empty recordings to try clean-up.
+              for (var i = 0; i < 3; i++) {
+                await _store!.createMeeting(
+                  id: 'mock-empty-$i',
+                  title: 'Meeting',
+                  startedAt: DateTime.now().subtract(
+                    Duration(hours: 2 + i, minutes: 7 * i),
+                  ),
+                );
+              }
+              await _memory!.refreshMeetings();
             case 'fakedict':
               // Screenshots only: invented dictations shown without storage.
               {
@@ -1331,6 +1354,21 @@ class _MainAppState extends State<MainApp> {
     if (mounted) setState(() => _entries = out);
   }
 
+  /// Removes one dictation's text and audio, then refreshes the list.
+  Future<bool> _deleteDictationById(String id) async {
+    final store = _store;
+    if (store == null) return false;
+    try {
+      final transcript = await store.readDictationTranscript(id);
+      await store.deleteDictationAsset(transcript.assetId);
+      await _loadHistory();
+      return true;
+    } catch (error) {
+      Toaster.instance.show(_localError(error));
+      return false;
+    }
+  }
+
   Future<void> _copyDictationById(String id) async {
     final store = _store;
     if (store == null) return;
@@ -1396,7 +1434,9 @@ class _MainAppState extends State<MainApp> {
         done.add((await store.readDictationTranscript(t.id)).assetId);
       }
       for (final a in candidates.reversed) {
-        if (done.contains(a.id)) continue;
+        if (done.contains(a.id) || queue.isDismissed(JobKind.dictation, a.id)) {
+          continue;
+        }
         await queue.enqueue(
           QueueJob(
             kind: JobKind.dictation,
@@ -1848,6 +1888,7 @@ class _MainAppState extends State<MainApp> {
         hasMore: _historyNext != null,
         loadingMore: _historyLoading,
         onLoadMore: () => unawaited(_loadHistory(older: true)),
+        onDelete: _deleteDictationById,
         onCopy: (id) => unawaited(_copyDictationById(id)),
         onToggle: () => unawaited(_dictationAction()),
       ),
@@ -1958,28 +1999,29 @@ class _MainAppState extends State<MainApp> {
             : null,
       );
       final services = _services(presentation, presentationCallbacks);
-      final app = RepaintBoundary(
-        key: _debugShotKey,
-        child: services == null
-            ? const Center(child: Text('Opening the workspace…'))
-            : Material(
-                child: StackApp(services: services, page: _debugPage),
-              ),
-      );
+      final app = services == null
+          ? const Center(child: Text('Opening the workspace…'))
+          : Material(
+              child: StackApp(services: services, page: _debugPage),
+            );
       final size = _debugSize;
-      return MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: voiceWeaveTheme(),
-        home: size == null
-            ? app
-            : OverflowBox(
-                alignment: Alignment.topLeft,
-                minWidth: size.width,
-                maxWidth: size.width,
-                minHeight: size.height,
-                maxHeight: size.height,
-                child: app,
-              ),
+      // The boundary sits above the app so screenshots include dialogs.
+      return RepaintBoundary(
+        key: _debugShotKey,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: voiceWeaveTheme(),
+          home: size == null
+              ? app
+              : OverflowBox(
+                  alignment: Alignment.topLeft,
+                  minWidth: size.width,
+                  maxWidth: size.width,
+                  minHeight: size.height,
+                  maxHeight: size.height,
+                  child: app,
+                ),
+        ),
       );
     }
     return MaterialApp(

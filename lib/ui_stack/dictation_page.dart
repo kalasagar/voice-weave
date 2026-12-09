@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core_app/app_services.dart';
+import '../core_app/toaster.dart';
 import '../features/queue/processing_queue.dart';
 import '../features/automation/meeting_autopilot.dart';
 import '../ui_kit/ds.dart';
@@ -203,12 +204,24 @@ class DictationPage extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (j.failed)
+                  if (j.failed) ...[
+                    TextButton(
+                      onPressed: () async {
+                        await q.dismiss(j.kind, j.id);
+                        Toaster.instance.show(
+                          'Dismissed. The audio is kept.',
+                          actionLabel: 'Undo',
+                          onAction: () => q.undismiss(j.kind, j.id),
+                        );
+                      },
+                      child: const Text('Dismiss'),
+                    ),
+                    const SizedBox(width: 6),
                     OutlinedButton(
                       onPressed: () => q.retry(j.kind, j.id),
                       child: const Text('Retry from here'),
-                    )
-                  else
+                    ),
+                  ] else
                     Pill(
                       running ? 'Transcribing' : 'Waiting',
                       color: running ? accent : amber,

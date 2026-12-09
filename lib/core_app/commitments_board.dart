@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'toaster.dart';
+
 import '../core/follow_up.dart';
 import '../features/commitments/copilot_session_launcher.dart';
 import '../storage/encrypted_meeting_store.dart';
@@ -106,6 +108,37 @@ class CommitmentsBoard extends ChangeNotifier {
     }
     loading = false;
     await load();
+  }
+
+  /// Sets [status] and offers Undo, which puts each item back to the status
+  /// it had. Used for reversible choices so no confirmation is needed.
+  Future<void> setStatusUndoable(
+    List<FollowUpItem> targets,
+    String status,
+    String message,
+  ) async {
+    final before = {for (final t in targets) t.id: t.status};
+    if (targets.length == 1) {
+      await setStatus(targets.single, status);
+    } else {
+      await setStatusMany(targets, status);
+    }
+    Toaster.instance.show(
+      message,
+      actionLabel: 'Undo',
+      onAction: () => _restore(before),
+    );
+  }
+
+  Future<void> _restore(Map<String, String> before) async {
+    final byStatus = <String, List<FollowUpItem>>{};
+    for (final e in items) {
+      final prev = before[e.item.id];
+      if (prev != null) byStatus.putIfAbsent(prev, () => []).add(e.item);
+    }
+    for (final entry in byStatus.entries) {
+      await setStatusMany(entry.value, entry.key);
+    }
   }
 
   /// Sets the same status on several items and reloads once, so "Accept all"

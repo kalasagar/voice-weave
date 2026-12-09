@@ -2179,6 +2179,53 @@ class EncryptedMeetingStore {
     await _deleteAudioAssetFiles(assetIds);
   }
 
+  /// Deletes one standalone dictation: its transcript text and its audio.
+  /// Only microphone audio that belongs to no meeting qualifies. As with
+  /// [deleteMeetingAudio], files go only after the database commits and
+  /// backups or caches are not securely erased.
+  Future<void> deleteDictationAsset(String assetId) async {
+    final path = _path;
+    final key = _key;
+    await Isolate.run(() {
+      final db = _openDatabase(path, key);
+      var inTransaction = false;
+      try {
+        db.execute('BEGIN IMMEDIATE');
+        inTransaction = true;
+        final rows = db.select(
+          'SELECT 1 FROM audio_assets WHERE id = ? AND meeting_id IS NULL '
+          'AND source_kind = ?',
+          [assetId, AudioSourceKind.microphone],
+        );
+        if (rows.isEmpty) {
+          throw const StorageFailure(
+            'This dictation was already removed. Refresh and try again.',
+          );
+        }
+        db.execute('DELETE FROM dictation_transcripts WHERE asset_id = ?', [
+          assetId,
+        ]);
+        db.execute('DELETE FROM audio_assets WHERE id = ?', [assetId]);
+        db.execute('COMMIT');
+        inTransaction = false;
+      } on StorageFailure {
+        if (inTransaction && !_rollback(db)) {
+          throw const StorageFailure(_rollbackFailed);
+        }
+        rethrow;
+      } catch (_) {
+        throw StorageFailure(
+          !inTransaction || _rollback(db)
+              ? 'Could not delete the dictation. Try again.'
+              : _rollbackFailed,
+        );
+      } finally {
+        _closeDatabase(db);
+      }
+    });
+    await _deleteAudioAssetFiles([assetId]);
+  }
+
   /// Removes a meeting entirely: its audio, transcripts (revisions,
   /// segments, and their FTS index rows via the existing triggers), notes,
   /// and the meeting row.

@@ -262,7 +262,11 @@ class _InboxPageState extends State<InboxPage> {
                   const SizedBox(width: 6),
                   OutlinedButton(
                     style: OutlinedButton.styleFrom(foregroundColor: red),
-                    onPressed: () => s.board.setStatusMany(all, 'dropped'),
+                    onPressed: () => s.board.setStatusUndoable(
+                      all,
+                      'dropped',
+                      'Rejected ${all.length} commitment${all.length == 1 ? '' : 's'}',
+                    ),
                     child: const Text('Reject all'),
                   ),
                 ],

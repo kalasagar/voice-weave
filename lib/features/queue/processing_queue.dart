@@ -98,6 +98,7 @@ class ProcessingQueue extends ChangeNotifier {
 
   final List<QueueJob> _jobs = [];
   final List<QueueJob> _finished = [];
+  final List<QueueJob> _dismissed = [];
   static const _keepFinished = 12;
   bool _pumping = false;
   bool _disposed = false;
@@ -155,6 +156,12 @@ class ProcessingQueue extends ChangeNotifier {
             if (job != null && !_has(job.kind, job.id)) _jobs.add(job);
           }
         }
+        if (raw is Map && raw['dismissed'] is List) {
+          for (final item in raw['dismissed'] as List) {
+            final job = QueueJob.fromJson(item);
+            if (job != null) _dismissed.add(job);
+          }
+        }
         if (raw is Map && raw['finished'] is List) {
           for (final item in raw['finished'] as List) {
             final job = QueueJob.fromJson(item);
@@ -183,6 +190,33 @@ class ProcessingQueue extends ChangeNotifier {
     await _save();
     notifyListeners();
     unawaited(_pump());
+  }
+
+  /// True when the user dismissed this recording from the queue, so start-up
+  /// recovery does not put it back.
+  bool isDismissed(JobKind kind, String id) =>
+      _dismissed.any((j) => j.kind == kind && j.id == id);
+
+  /// Removes a failed job from the queue. The audio is not touched.
+  Future<void> dismiss(JobKind kind, String id) async {
+    final job = _jobs.where((j) => j.kind == kind && j.id == id && j.failed);
+    if (job.isEmpty) return;
+    final found = job.first;
+    _jobs.remove(found);
+    _dismissed.add(found);
+    await _save();
+    notifyListeners();
+  }
+
+  /// Puts a dismissed job back as failed, ready to retry.
+  Future<void> undismiss(JobKind kind, String id) async {
+    final job = _dismissed.where((j) => j.kind == kind && j.id == id);
+    if (job.isEmpty) return;
+    final found = job.first;
+    _dismissed.remove(found);
+    if (!_has(kind, id)) _jobs.add(found..failed = true);
+    await _save();
+    notifyListeners();
   }
 
   /// Puts a failed job back in line and wakes the queue.
@@ -218,6 +252,7 @@ class ProcessingQueue extends ChangeNotifier {
         jsonEncode({
           'jobs': [for (final j in _jobs) j.toJson()],
           'finished': [for (final j in _finished) j.toJson()],
+          'dismissed': [for (final j in _dismissed) j.toJson()],
         }),
       );
     } catch (_) {

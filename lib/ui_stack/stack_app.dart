@@ -13,6 +13,7 @@ import '../core_app/debug_hooks.dart';
 import '../ui_kit/ds.dart';
 import '../ui_kit/recording_terms.dart';
 import '../ui_kit/settings_body.dart';
+import '../ui_kit/toast_host.dart';
 import 'dictation_page.dart';
 import 'dictations_page.dart';
 import 'inbox_page.dart';
@@ -149,25 +150,27 @@ class _StackAppState extends State<StackApp> {
   }
 
   Widget _shell() {
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
-            _focusSearch,
-      },
-      child: Row(
-        children: [
-          _rail(),
-          const VerticalDivider(),
-          Expanded(
-            child: Column(
-              children: [
-                if (s.settings.topBar != 'hidden') _topBar(),
-                _strips(),
-                Expanded(child: _body()),
-              ],
+    return ToastHost(
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+              _focusSearch,
+        },
+        child: Row(
+          children: [
+            _rail(),
+            const VerticalDivider(),
+            Expanded(
+              child: Column(
+                children: [
+                  if (s.settings.topBar != 'hidden') _topBar(),
+                  _strips(),
+                  Expanded(child: _body()),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
