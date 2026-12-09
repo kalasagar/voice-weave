@@ -84,5 +84,6 @@ func requireNormalMemoryPressure() throws {
     throw SpeechFailure.pressureUnavailable
   }
   // This sysctl returns dispatch flags: 1=normal, 2=warning, 4=critical.
-  guard level == 1 else { throw SpeechFailure.memoryPressure }
+  // Warning is accepted; only critical stops work.
+  guard level <= 2 else { throw SpeechFailure.memoryPressure }
 }

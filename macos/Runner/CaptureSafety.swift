@@ -46,9 +46,10 @@ enum CaptureSafety {
   static func memoryPressureIsNormal() -> Bool {
     var level: UInt32 = 0
     var size = MemoryLayout<UInt32>.size
-    // The sysctl reports dispatch flags; 1 is normal, and unknown fails closed.
+    // The sysctl reports dispatch flags: 1 normal, 2 warning, 4 critical.
+    // Warning is accepted; only critical or an unreadable level stops work.
     return sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0
-      && size == MemoryLayout<UInt32>.size && level == 1
+      && size == MemoryLayout<UInt32>.size && level <= 2
   }
 
   /// CoreAudio process objects for the app `pid` belongs to: the process itself
