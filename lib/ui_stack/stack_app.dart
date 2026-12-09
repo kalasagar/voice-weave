@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core_app/app_services.dart';
+import '../core_app/dev_flags.dart';
 import '../core_app/commitments_board.dart';
 import '../features/automation/meeting_autopilot.dart';
 import '../features/meeting_capture/meeting_capture_controller.dart';
@@ -10,6 +11,7 @@ import '../features/meeting_capture/meeting_capture_view.dart';
 import '../features/meeting_detection/meeting_detection_banner.dart';
 import '../core_app/debug_hooks.dart';
 import '../ui_kit/ds.dart';
+import '../ui_kit/recording_terms.dart';
 import '../ui_kit/settings_body.dart';
 import 'dictation_page.dart';
 import 'inbox_page.dart';
@@ -47,6 +49,13 @@ class _StackAppState extends State<StackApp> {
     widget.page?.addListener(_fromHarness);
     s.board.load();
     s.autopilot.addListener(_onAutopilot);
+    // First thing on a fresh install: the recording terms. Skipped for the
+    // development harness, which must not be blocked by a dialog.
+    if (!s.settings.recordingConsent && !DevFlags.enabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showRecordingTerms(context, s.settings);
+      });
+    }
   }
 
   @override

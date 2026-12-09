@@ -12,6 +12,7 @@ import '../features/intelligence/ai_settings.dart';
 import '../features/permissions/permissions_strip.dart';
 import '../features/meeting_detection/call_apps.dart';
 import 'ds.dart';
+import 'recording_terms.dart';
 
 /// Settings in sections: summaries and meetings, speech, and appearance with
 /// the developer switches. Every change applies straight away.
@@ -404,20 +405,6 @@ class _RecordingTerms extends StatelessWidget {
     return d == null ? '' : ' on ${d.day} ${_months[d.month - 1]} ${d.year}';
   }
 
-  Widget _point(String text) => Padding(
-    padding: const EdgeInsets.only(top: 6),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.only(top: 6, right: 10),
-          child: Icon(Icons.circle, size: 5, color: muted),
-        ),
-        Expanded(child: Text(text, style: const TextStyle(height: 1.4))),
-      ],
-    ),
-  );
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: settings,
@@ -459,22 +446,7 @@ class _RecordingTerms extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Voice Weave records calls, meetings and your voice. Before you '
-              'record, make sure everyone who can be heard knows and agrees. '
-              'You are responsible for following the laws and policies that '
-              'apply to you.',
-              style: TextStyle(height: 1.4),
-            ),
-            _point(
-              'Audio and transcripts stay on this Mac, encrypted. Nothing is '
-              'uploaded or shared.',
-            ),
-            _point(
-              'Summaries use only transcript text, and only if you allow '
-              'GitHub Copilot in Summaries. Otherwise a local model is used.',
-            ),
-            _point('No analytics, no accounts, no telemetry.'),
+            const RecordingTermsText(),
             const SizedBox(height: 14),
             Row(
               children: [

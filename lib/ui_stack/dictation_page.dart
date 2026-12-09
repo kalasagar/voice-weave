@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core_app/app_services.dart';
 import '../features/automation/meeting_autopilot.dart';
 import '../ui_kit/ds.dart';
+import '../ui_kit/recording_terms.dart';
 import '../features/personalization/personalization_controller.dart';
 
 /// Dictation: how to start it, where it is in the pipeline, and the last ten
@@ -67,7 +68,7 @@ class DictationPage extends StatelessWidget {
                 final wide = c.maxWidth > 900;
                 final left = Column(
                   children: [
-                    _hold(d, status),
+                    _hold(context, d, status),
                     const SizedBox(height: 16),
                     _steps(step),
 
@@ -152,7 +153,7 @@ class DictationPage extends StatelessWidget {
         ),
       );
 
-  Widget _hold(DictationInfo d, String status) => _card(
+  Widget _hold(BuildContext context, DictationInfo d, String status) => _card(
     child: Column(
       children: [
         const Text(
@@ -187,26 +188,57 @@ class DictationPage extends StatelessWidget {
           style: TextStyle(fontSize: 12.5, color: muted, height: 1.4),
         ),
         const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: d.active ? red : const Color(0xFF9AA5AE),
-                shape: BoxShape.circle,
+        if (!services.settings.recordingConsent)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0x14B26A00),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0x4DB26A00)),
+            ),
+            child: Column(
+              children: [
+                const Text(
+                  'Recording is off until you agree to the recording terms.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 10),
+                FilledButton(
+                  onPressed: () =>
+                      showRecordingTerms(context, services.settings),
+                  child: const Text('Review and agree'),
+                ),
+              ],
+            ),
+          )
+        else
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: d.active ? red : const Color(0xFF9AA5AE),
+                  shape: BoxShape.circle,
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Text(status, style: const TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(width: 12),
-            TextButton(
-              onPressed: d.onToggle,
-              child: Text(d.active ? 'Stop' : 'Start dictating'),
-            ),
-          ],
-        ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  status,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: 12),
+              TextButton(
+                onPressed: d.onToggle,
+                child: Text(d.active ? 'Stop' : 'Start dictating'),
+              ),
+            ],
+          ),
       ],
     ),
   );
