@@ -18,7 +18,6 @@ import 'features/commitments/commitments_controller.dart';
 import 'features/automation/meeting_autopilot.dart';
 import 'dictation/saved_audio_transcriber.dart';
 import 'features/menubar/menubar_controller.dart';
-import 'features/permissions/permissions_strip.dart';
 import 'core_app/debug_seed.dart';
 import 'core_app/dev_flags.dart';
 import 'features/intelligence/ai_settings.dart';
@@ -1628,19 +1627,17 @@ class _MainAppState extends State<MainApp> {
             : null,
       );
       final services = _services(presentation, presentationCallbacks);
-      final app = _WithPermissions(
-        settings: _aiSettings,
-        child: RepaintBoundary(
-          key: _debugShotKey,
-          child: services == null
-              ? const Center(child: Text('Opening the workspace…'))
-              : Material(
-                  child: StackApp(services: services, page: _debugPage),
-                ),
-        ),
+      final app = RepaintBoundary(
+        key: _debugShotKey,
+        child: services == null
+            ? const Center(child: Text('Opening the workspace…'))
+            : Material(
+                child: StackApp(services: services, page: _debugPage),
+              ),
       );
       final size = _debugSize;
       return MaterialApp(
+        debugShowCheckedModeBanner: false,
         theme: voiceWeaveTheme(),
         home: size == null
             ? app
@@ -1655,6 +1652,7 @@ class _MainAppState extends State<MainApp> {
       );
     }
     return MaterialApp(
+      debugShowCheckedModeBanner: false,
       theme: voiceWeaveTheme(),
       home: Scaffold(
         appBar: AppBar(
@@ -1801,22 +1799,3 @@ class _MainAppState extends State<MainApp> {
   }
 }
 
-/// Puts the permission status strip above the main window content.
-class _WithPermissions extends StatelessWidget {
-  const _WithPermissions({required this.settings, required this.child});
-
-  final AiSettings? settings;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final settings = this.settings;
-    if (settings == null) return child;
-    return Column(
-      children: [
-        PermissionsStrip(settings: settings),
-        Expanded(child: child),
-      ],
-    );
-  }
-}

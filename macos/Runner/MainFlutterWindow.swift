@@ -17,6 +17,10 @@ class MainFlutterWindow: NSWindow {
     }
     #endif
     self.contentViewController = flutterViewController
+    // Blend the title bar with the app instead of a separate grey bar.
+    self.titlebarAppearsTransparent = true
+    self.titleVisibility = .hidden
+    self.backgroundColor = NSColor(red: 0.957, green: 0.973, blue: 0.980, alpha: 1)
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)

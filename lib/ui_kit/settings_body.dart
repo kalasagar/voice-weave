@@ -678,34 +678,125 @@ class _PermissionsState extends State<_Permissions>
 
   @override
   Widget build(BuildContext context) {
-    return _sectionCard('Permissions', [
-      if (_rows.isEmpty)
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Text('Checking…', style: TextStyle(color: muted)),
+    final need = _rows.where((r) => r.state != PermissionState.granted).length;
+    final icons = {
+      'Microphone': Icons.mic_none,
+      'Accessibility': Icons.keyboard_outlined,
+      'System audio': Icons.graphic_eq,
+      'Calendar': Icons.calendar_today_outlined,
+      'Notifications': Icons.notifications_none,
+    };
+    Widget action(PermissionInfo r) => r.state == PermissionState.granted
+        ? const Pill('Allowed', color: green, fill: Color(0x1F1B7F3B))
+        : FilledButton(
+            onPressed: () async {
+              await r.grant();
+              await _load();
+            },
+            child: Text(
+              r.state == PermissionState.missing ? 'Grant access' : 'Check',
+            ),
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_rows.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('Checking…', style: TextStyle(color: muted)),
+          )
+        else
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            decoration: BoxDecoration(
+              color: (need == 0 ? green : amber).withValues(alpha: .09),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: (need == 0 ? green : amber).withValues(alpha: .3),
+              ),
+            ),
+            child: Text(
+              need == 0
+                  ? 'Everything is ready.'
+                  : '$need need${need == 1 ? 's' : ''} attention. '
+                        'Everything else is ready.',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: need == 0 ? green : amber,
+              ),
+            ),
+          ),
+        Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: line),
+          ),
+          child: Column(
+            children: [
+              for (var i = 0; i < _rows.length; i++)
+                Container(
+                  decoration: BoxDecoration(
+                    border: i == 0
+                        ? null
+                        : const Border(top: BorderSide(color: line)),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: _rows[i].state == PermissionState.granted
+                              ? soft
+                              : red.withValues(alpha: .1),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Icon(
+                          icons[_rows[i].label] ?? Icons.lock_outline,
+                          size: 20,
+                          color: _rows[i].state == PermissionState.granted
+                              ? accent
+                              : red,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _rows[i].label,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (!widget.compact)
+                              Text(
+                                _rows[i].why,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: muted,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      action(_rows[i]),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
-      for (final r in _rows)
-        _row(r.label, widget.compact ? null : r.why, switch (r.state) {
-          PermissionState.granted => const Pill(
-            'Granted',
-            color: green,
-            fill: Color(0x1F1B7F3B),
-          ),
-          PermissionState.missing => OutlinedButton(
-            onPressed: () async {
-              await r.grant();
-              await _load();
-            },
-            child: const Text('Grant'),
-          ),
-          PermissionState.unknown => OutlinedButton(
-            onPressed: () async {
-              await r.grant();
-              await _load();
-            },
-            child: const Text('Check'),
-          ),
-        }),
-    ]);
+      ],
+    );
   }
 }
