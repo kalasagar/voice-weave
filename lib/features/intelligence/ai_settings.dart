@@ -38,6 +38,9 @@ class AiSettings extends ChangeNotifier {
   bool commitmentsRail = true;
   bool developerTools = false;
   bool developmentChecks = false;
+
+  /// Per call app: 'ask' (default), 'always' or 'never', keyed by CallApp.id.
+  Map<String, String> appRules = {};
   String templateId = defaultTemplateId;
   List<SummaryTemplate> templates = builtInTemplates;
 
@@ -78,6 +81,15 @@ class AiSettings extends ChangeNotifier {
           settings.commitmentsRail = raw['commitmentsRail'] != false;
           settings.developerTools = raw['developerTools'] == true;
           settings.developmentChecks = raw['developmentChecks'] == true;
+          final rules = raw['appRules'];
+          if (rules is Map) {
+            settings.appRules = {
+              for (final e in rules.entries)
+                if (e.key is String &&
+                    const {'ask', 'always', 'never'}.contains(e.value))
+                  e.key as String: e.value as String,
+            };
+          }
           if (raw['templateId'] is String) {
             settings.templateId = raw['templateId'] as String;
           }
@@ -134,6 +146,7 @@ class AiSettings extends ChangeNotifier {
     bool? commitmentsRail,
     bool? developerTools,
     bool? developmentChecks,
+    Map<String, String>? appRules,
   }) async {
     this.provider = provider ?? this.provider;
     if (copilotConfirmed != null) copilotDecided = true;
@@ -150,6 +163,7 @@ class AiSettings extends ChangeNotifier {
     this.commitmentsRail = commitmentsRail ?? this.commitmentsRail;
     this.developerTools = developerTools ?? this.developerTools;
     this.developmentChecks = developmentChecks ?? this.developmentChecks;
+    this.appRules = appRules ?? this.appRules;
     notifyListeners();
     try {
       await _file.parent.create(recursive: true);
@@ -170,6 +184,7 @@ class AiSettings extends ChangeNotifier {
           'commitmentsRail': this.commitmentsRail,
           'developerTools': this.developerTools,
           'developmentChecks': this.developmentChecks,
+          'appRules': this.appRules,
         }),
       );
     } catch (_) {

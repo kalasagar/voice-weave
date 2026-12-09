@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'call_apps.dart';
+
 /// One running app native observed with meeting-shaped audio (CoreAudio
 /// input or output running on a known meeting app or a browser's input).
 @immutable
@@ -36,6 +38,16 @@ class MeetingDetectionController extends ChangeNotifier {
 
   final _recordRequests = StreamController<DetectedMeeting>.broadcast();
   Stream<DetectedMeeting> get recordRequests => _recordRequests.stream;
+
+  final _autoRequests = StreamController<DetectedMeeting>.broadcast();
+
+  /// Recordings started by an Always rule, so the UI can say so.
+  Stream<DetectedMeeting> get autoStarted => _autoRequests.stream;
+
+  final _alwaysRequests = StreamController<DetectedMeeting>.broadcast();
+
+  /// The user chose "Always" on the notification.
+  Stream<DetectedMeeting> get alwaysChosen => _alwaysRequests.stream;
 
   final _endRequests = StreamController<int>.broadcast();
 
@@ -85,6 +97,20 @@ class MeetingDetectionController extends ChangeNotifier {
     _pending = null;
     notifyListeners();
     await _invokeRetrying('dismiss', meeting.pid);
+  }
+
+  /// Tells native which apps are set to Always or Never, by bundle id, so it
+  /// can skip the prompt and the notification for them.
+  Future<void> setRules(Map<String, String> byApp) {
+    final byBundle = <String, String>{};
+    for (final app in CallApp.all) {
+      final rule = byApp[app.id];
+      if (rule == null || rule == 'ask') continue;
+      for (final b in app.bundles) {
+        byBundle[b] = rule;
+      }
+    }
+    return _invokeRetrying('setRules', byBundle);
   }
 
   /// Mutes detection entirely while a capture is active, so nothing fires
@@ -140,6 +166,12 @@ class MeetingDetectionController extends ChangeNotifier {
   void _handleDetected(Map<Object?, Object?>? arguments) {
     final meeting = _parse(arguments);
     if (meeting == null || _disposed) return;
+    if (arguments?['auto'] == true) {
+      // The app is set to Always: record without asking.
+      _autoRequests.add(meeting);
+      _recordRequests.add(meeting);
+      return;
+    }
     _pending = meeting;
     // A prompt nobody answered should not outlive the moment it was about.
     _expiry?.cancel();
@@ -152,6 +184,7 @@ class MeetingDetectionController extends ChangeNotifier {
     if (meeting == null || _disposed) return;
     if (_pending?.pid == meeting.pid) _pending = null;
     notifyListeners();
+    if (arguments?['always'] == true) _alwaysRequests.add(meeting);
     _recordRequests.add(meeting);
   }
 
@@ -171,6 +204,8 @@ class MeetingDetectionController extends ChangeNotifier {
     _channel.setMethodCallHandler(null);
     unawaited(_recordRequests.close());
     unawaited(_endRequests.close());
+    unawaited(_autoRequests.close());
+    unawaited(_alwaysRequests.close());
     _disposed = true;
     super.dispose();
   }

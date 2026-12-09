@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../core_app/app_services.dart';
 import '../core_app/debug_hooks.dart';
 import '../features/intelligence/ai_settings_card.dart';
 import '../features/intelligence/ai_settings.dart';
 import '../features/permissions/permissions_strip.dart';
+import '../features/meeting_detection/call_apps.dart';
 import 'ds.dart';
 
 /// Settings in sections: summaries and meetings, speech, and appearance with
@@ -580,7 +582,21 @@ class _General extends StatelessWidget {
             final left = Column(children: [summaries, speech]);
             final right = Column(
               children: [
-                _MeetingToggles(services: services),
+                _sectionCard('Meetings', [
+                  _row(
+                    'Ask when a call starts',
+                    'Per-app rules: ask, always record or never',
+                    _toggle(st.detectMeetings, (v) => st.update(detectMeetings: v)),
+                  ),
+                  _row(
+                    'Call apps and login',
+                    'Open at login, and a rule for each app',
+                    InkWell(
+                      onTap: () => onGo('meetings'),
+                      child: const Pill('Change'),
+                    ),
+                  ),
+                ]),
                 _Permissions(settings: st, compact: true),
               ],
             );
@@ -613,30 +629,229 @@ class _General extends StatelessWidget {
   }
 }
 
-class _MeetingToggles extends StatelessWidget {
+class _MeetingToggles extends StatefulWidget {
   const _MeetingToggles({required this.services});
 
   final AppServices services;
 
   @override
+  State<_MeetingToggles> createState() => _MeetingTogglesState();
+}
+
+class _MeetingTogglesState extends State<_MeetingToggles> {
+  static const _channel = MethodChannel('voiceweave/meetingdetect');
+
+  /// "enabled", "requiresApproval" or "off"; null until macOS answers.
+  String? _login;
+  String? _loginError;
+
+  @override
+  void initState() {
+    super.initState();
+    _readLogin();
+  }
+
+  Future<void> _readLogin() async {
+    try {
+      final status = await _channel.invokeMethod<String>('loginItemStatus');
+      if (mounted) setState(() => _login = status);
+    } on MissingPluginException {
+      // Native side not ready; the switch stays off until the next visit.
+    }
+  }
+
+  Future<void> _setLogin(bool on) async {
+    try {
+      final status = await _channel.invokeMethod<String>('setLoginItem', on);
+      if (mounted) {
+        setState(() {
+          _login = status;
+          _loginError = null;
+        });
+      }
+    } on PlatformException catch (e) {
+      if (mounted) setState(() => _loginError = e.message);
+    }
+  }
+
+  Widget _optionRow(String title, String sub, Widget trailing, {bool top = true}) =>
+      Container(
+        decoration: BoxDecoration(
+          border: top ? const Border(top: BorderSide(color: line)) : null,
+        ),
+        padding: const EdgeInsets.fromLTRB(18, 10, 14, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(sub, style: const TextStyle(fontSize: 12.5, color: muted)),
+                ],
+              ),
+            ),
+            trailing,
+          ],
+        ),
+      );
+
+  BoxDecoration get _card => BoxDecoration(
+    color: Colors.white,
+    borderRadius: BorderRadius.circular(12),
+    border: Border.all(color: line),
+  );
+
+  @override
   Widget build(BuildContext context) {
-    final st = services.settings;
+    final st = widget.services.settings;
     return ListenableBuilder(
       listenable: st,
-      builder: (context, _) => _sectionCard('Meetings', [
-        _row(
-          'Ask when a call starts',
-          'Shows "Record this meeting?" when a meeting app is in a call',
-          _toggle(st.detectMeetings, (v) => st.update(detectMeetings: v)),
-        ),
-        _row(
-          'Show the floating bar',
-          'Small control at the bottom of the screen',
-          _toggle(st.showFloater, (v) => st.update(showFloater: v)),
-        ),
-      ]),
+      builder: (context, _) {
+        final loginOn = _login == 'enabled' || _login == 'requiresApproval';
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Decide once per app. Calls then start recording on their own.',
+              style: TextStyle(color: muted),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              decoration: _card,
+              child: Column(
+                children: [
+                  _optionRow(
+                    'Open Voice Weave at login',
+                    _loginError ??
+                        (_login == 'requiresApproval'
+                            ? 'Allow it in System Settings > General > Login Items'
+                            : 'Runs quietly in the menu bar so calls are never missed'),
+                    Switch(value: loginOn, onChanged: _setLogin),
+                    top: false,
+                  ),
+                  _optionRow(
+                    'Ask me when a call starts',
+                    'Apps set to Ask show the prompt. Always and Never skip it',
+                    Switch(
+                      value: st.detectMeetings,
+                      onChanged: (v) => st.update(detectMeetings: v),
+                    ),
+                  ),
+                  _optionRow(
+                    'Show the floating bar',
+                    'Where the call prompt appears',
+                    Switch(
+                      value: st.showFloater,
+                      onChanged: (v) => st.update(showFloater: v),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 18, bottom: 8),
+              child: Text(
+                'CALL APPS',
+                style: TextStyle(
+                  fontSize: 11,
+                  letterSpacing: .8,
+                  color: muted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Container(
+              width: double.infinity,
+              decoration: _card,
+              child: Column(
+                children: [
+                  for (var i = 0; i < CallApp.all.length; i++)
+                    _appRow(st, CallApp.all[i], top: i > 0),
+                ],
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 14, bottom: 24),
+              child: Text(
+                'Recording always shows the floating bar and the menu-bar icon. '
+                'Tell people on the call as your rules require.',
+                style: TextStyle(fontSize: 12.5, color: muted),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
+
+  Widget _appRow(AiSettings st, CallApp app, {required bool top}) {
+    final rule = parseCallRule(st.appRules[app.id]);
+    final sub = switch (rule) {
+      CallRule.always => 'Starts recording as soon as you join',
+      CallRule.never => 'Never records',
+      CallRule.ask => app.note.isEmpty ? 'Asks each time' : app.note,
+    };
+    return Container(
+      decoration: BoxDecoration(
+        border: top ? const Border(top: BorderSide(color: line)) : null,
+      ),
+      padding: const EdgeInsets.fromLTRB(18, 10, 14, 10),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: _appColor(app.id),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              app.initial,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(app.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(sub, style: const TextStyle(fontSize: 12.5, color: muted)),
+              ],
+            ),
+          ),
+          SegmentedButton<CallRule>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: CallRule.ask, label: Text('Ask')),
+              ButtonSegment(value: CallRule.always, label: Text('Always record')),
+              ButtonSegment(value: CallRule.never, label: Text('Never')),
+            ],
+            selected: {rule},
+            onSelectionChanged: (v) => st.update(
+              appRules: {...st.appRules, app.id: v.first.name},
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Color _appColor(String id) => switch (id) {
+    'zoom' => const Color(0xFF2D8CFF),
+    'teams' => const Color(0xFF5B5FC7),
+    'slack' => const Color(0xFF611F69),
+    'meet' => const Color(0xFF34A853),
+    'facetime' => const Color(0xFF1C1C1E),
+    'webex' => const Color(0xFF00BCF2),
+    _ => const Color(0xFF5865F2),
+  };
 }
 
 class _Permissions extends StatefulWidget {

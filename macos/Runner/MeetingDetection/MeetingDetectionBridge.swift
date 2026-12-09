@@ -1,3 +1,4 @@
+import ServiceManagement
 import AppKit
 import AVFoundation
 import CoreAudio
@@ -48,6 +49,7 @@ final class MeetingDetectionBridge: NSObject {
 
   private static let notificationCategoryId = "voiceweave.meetingDetected"
   private static let recordActionId = "voiceweave.meetingDetected.record"
+  private static let alwaysActionId = "voiceweave.meetingDetected.always"
   private static let notNowActionId = "voiceweave.meetingDetected.notNow"
 
   private var channel: FlutterMethodChannel?
@@ -55,6 +57,9 @@ final class MeetingDetectionBridge: NSObject {
   private var enabled = false
   private var suppressed = false
   private var notificationAuthorizationRequested = false
+
+  /// "always" or "never" per bundle id; anything else asks.
+  private var rules: [String: String] = [:]
 
   /// The pid being recorded; when its audio stays stopped for `endGap` (or
   /// it quits) one `meetingEnded` event asks Dart to stop the capture.
@@ -103,6 +108,22 @@ final class MeetingDetectionBridge: NSObject {
       // (gap or quit) clears both the dismissal and the announcement.
       dismissedPIDs.insert(pid_t(pidValue))
       reply(nil)
+    case "setRules":
+      rules = (call.arguments as? [String: String]) ?? [:]
+      reply(nil)
+    case "loginItemStatus":
+      reply(Self.loginItemStatus())
+    case "setLoginItem":
+      guard let on = call.arguments as? Bool else {
+        reply(FlutterError(code: "invalid_meetingdetect", message: "Choose true or false.", details: nil))
+        return
+      }
+      do {
+        if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        reply(Self.loginItemStatus())
+      } catch {
+        reply(FlutterError(code: "login_item_failed", message: error.localizedDescription, details: nil))
+      }
     case "notificationStatus":
       UNUserNotificationCenter.current().getNotificationSettings { settings in
         let name: String
@@ -233,8 +254,24 @@ final class MeetingDetectionBridge: NSObject {
   }
 
   private func announce(pid: pid_t, name: String, bundleId: String) {
-    channel?.invokeMethod("meetingDetected", arguments: ["pid": Int(pid), "name": name, "bundleId": bundleId])
-    postNotification(pid: pid, name: name)
+    switch rules[bundleId] {
+    case "never":
+      return
+    case "always":
+      channel?.invokeMethod(
+        "meetingDetected", arguments: ["pid": Int(pid), "name": name, "bundleId": bundleId, "auto": true])
+    default:
+      channel?.invokeMethod("meetingDetected", arguments: ["pid": Int(pid), "name": name, "bundleId": bundleId])
+      postNotification(pid: pid, name: name, bundleId: bundleId)
+    }
+  }
+
+  private static func loginItemStatus() -> String {
+    switch SMAppService.mainApp.status {
+    case .enabled: return "enabled"
+    case .requiresApproval: return "requiresApproval"
+    default: return "off"
+    }
   }
 
   private static func isCandidate(bundleId: String) -> Bool {
@@ -284,9 +321,10 @@ final class MeetingDetectionBridge: NSObject {
     let record = UNNotificationAction(
       identifier: Self.recordActionId, title: "Record", options: [.foreground]
     )
+    let always = UNNotificationAction(identifier: Self.alwaysActionId, title: "Always", options: [.foreground])
     let notNow = UNNotificationAction(identifier: Self.notNowActionId, title: "Not now", options: [])
     let category = UNNotificationCategory(
-      identifier: Self.notificationCategoryId, actions: [record, notNow], intentIdentifiers: [], options: []
+      identifier: Self.notificationCategoryId, actions: [record, always, notNow], intentIdentifiers: [], options: []
     )
     UNUserNotificationCenter.current().setNotificationCategories([category])
     UNUserNotificationCenter.current().delegate = self
@@ -300,7 +338,7 @@ final class MeetingDetectionBridge: NSObject {
     }
   }
 
-  private func postNotification(pid: pid_t, name: String) {
+  private func postNotification(pid: pid_t, name: String, bundleId: String) {
     let center = UNUserNotificationCenter.current()
     center.getNotificationSettings { settings in
       guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
@@ -308,7 +346,7 @@ final class MeetingDetectionBridge: NSObject {
       content.title = "Record this meeting?"
       content.body = "\(name) is in a call."
       content.categoryIdentifier = Self.notificationCategoryId
-      content.userInfo = ["pid": Int(pid), "name": name]
+      content.userInfo = ["pid": Int(pid), "name": name, "bundleId": bundleId]
       let request = UNNotificationRequest(
         identifier: "voiceweave.meetingdetect.\(pid)", content: content, trigger: nil
       )
@@ -343,12 +381,16 @@ extension MeetingDetectionBridge: UNUserNotificationCenterDelegate {
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
     defer { completionHandler() }
-    guard response.actionIdentifier == Self.recordActionId
+    let always = response.actionIdentifier == Self.alwaysActionId
+    guard response.actionIdentifier == Self.recordActionId || always
       || response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
     guard let pid = response.notification.request.content.userInfo["pid"] as? Int,
           let name = response.notification.request.content.userInfo["name"] as? String else { return }
+    let bundleId = response.notification.request.content.userInfo["bundleId"] as? String
     DispatchQueue.main.async { [weak self] in
-      self?.channel?.invokeMethod("meetingRecordRequested", arguments: ["pid": pid, "name": name])
+      self?.channel?.invokeMethod(
+        "meetingRecordRequested",
+        arguments: ["pid": pid, "name": name, "bundleId": bundleId as Any, "always": always])
     }
   }
 }
@@ -478,6 +520,8 @@ final class MenuBarBridge: NSObject {
       case "record": self.channel?.invokeMethod("menuAction", arguments: self.recording ? "stop" : "start")
       case "dictate": self.channel?.invokeMethod("menuAction", arguments: "dictate")
       case "open": self.openApp()
+      case "always", "notnow": self.channel?.invokeMethod("menuAction", arguments: action)
+      case "more": self.showReadyMenu()
       default: break
       }
     }
@@ -499,6 +543,27 @@ final class MenuBarBridge: NSObject {
         self?.refresh()
       }
     }
+  }
+
+  /// The "..." menu on the call prompt; Never is rarely wanted, so it hides here.
+  private func showReadyMenu() {
+    let menu = NSMenu()
+    let item = NSMenuItem(
+      title: floaterLabel.isEmpty ? "Never ask for this app" : "Never ask for \(floaterLabel)",
+      action: #selector(neverForApp), keyEquivalent: "")
+    item.target = self
+    menu.addItem(item)
+    menu.addItem(.separator())
+    let note = NSMenuItem(title: "Change later in Settings > Meetings", action: nil, keyEquivalent: "")
+    note.isEnabled = false
+    menu.addItem(note)
+    if let view = floaterView {
+      menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.midX, y: view.bounds.maxY + 4), in: view)
+    }
+  }
+
+  @objc private func neverForApp() {
+    channel?.invokeMethod("menuAction", arguments: "never")
   }
 
   private func showToast(_ text: String) {
@@ -538,6 +603,7 @@ final class MenuBarBridge: NSObject {
       tickTimer = nil
     }
     floaterView.expanded = hovering && mode == "idle"
+    floaterView.readyExpanded = hovering && mode == "ready"
     floaterView.toast = toastText
     let size = floaterView.preferredSize()
     // Hairline and toast-only states let clicks through to whatever is underneath.
@@ -622,6 +688,7 @@ final class MenuBarBridge: NSObject {
 final class FloaterView: NSView {
   var mode = "idle"
   var expanded = false
+  var readyExpanded = false
   var toast: String?
   var label = ""
   var recordingSince = Date()
@@ -661,7 +728,7 @@ final class FloaterView: NSView {
     switch mode {
     case "recording": return NSSize(width: 276, height: 36)
     case "dictating": return NSSize(width: 190, height: 32)
-    case "ready": return NSSize(width: 196, height: 30)
+    case "ready": return readyExpanded ? NSSize(width: readyLayout().width, height: 34) : NSSize(width: 196, height: 30)
     case "working": return NSSize(width: 230, height: 30)
     default: return expanded ? NSSize(width: 72, height: 22) : NSSize(width: 72, height: 14)
     }
@@ -703,6 +770,10 @@ final class FloaterView: NSView {
     let point = convert(event.locationInWindow, from: nil)
     if expanded, let hit = buttonRects().first(where: { $0.2.contains(point) }) {
       onAction?(hit.0)
+      return
+    }
+    if mode == "ready", readyExpanded {
+      if let hit = readyLayout().buttons.first(where: { $0.rect.contains(point) }) { onAction?(hit.action) }
       return
     }
     if toast != nil, point.y > pillRect.maxY + (expanded ? 44 : 0) {
@@ -817,7 +888,49 @@ final class FloaterView: NSView {
       .draw(in: NSRect(x: pill.minX + 44, y: pill.midY - 8, width: pill.width - 56, height: 16))
   }
 
+  private let readyFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+
+  /// Width and button rectangles for the expanded call prompt:
+  /// dot, app name, Record now, Always, Not now and a "..." button.
+  private func readyLayout() -> (width: CGFloat, buttons: [(action: String, title: String, rect: NSRect)]) {
+    let pillHeight: CGFloat = 34
+    let nameWidth = (label as NSString).size(withAttributes: [.font: toastFont]).width
+    var x: CGFloat = 14 + 8 + 8 + nameWidth + 10
+    var out: [(String, String, CGFloat)] = []
+    for (action, title) in [("record", "Record now"), ("always", "Always"), ("notnow", "Not now")] {
+      out.append((action, title, (title as NSString).size(withAttributes: [.font: readyFont]).width + 22))
+    }
+    let originX = (bounds.width - (x + out.reduce(0) { $0 + $1.2 + 6 } + 30 + 8)) / 2
+    var buttons: [(action: String, title: String, rect: NSRect)] = []
+    var cursor = max(0, originX) + x
+    for (action, title, w) in out {
+      buttons.append((action, title, NSRect(x: cursor, y: (pillHeight - 24) / 2, width: w, height: 24)))
+      cursor += w + 6
+    }
+    buttons.append(("more", "\u{2026}", NSRect(x: cursor, y: (pillHeight - 24) / 2, width: 24, height: 24)))
+    x += out.reduce(0) { $0 + $1.2 + 6 } + 30 + 8
+    return (x, buttons)
+  }
+
   private func drawReady(_ pill: NSRect) {
+    if readyExpanded {
+      NSColor.systemRed.setFill()
+      NSBezierPath(ovalIn: NSRect(x: pill.minX + 14, y: pill.midY - 4, width: 8, height: 8)).fill()
+      NSAttributedString(string: label, attributes: [
+        .foregroundColor: NSColor(white: 1, alpha: 0.75), .font: toastFont,
+      ]).draw(at: NSPoint(x: pill.minX + 30, y: pill.midY - 8))
+      for (i, b) in readyLayout().buttons.enumerated() {
+        let rect = b.rect.offsetBy(dx: 0, dy: pill.minY)
+        (i == 0 ? NSColor.systemRed : NSColor(white: 1, alpha: 0.16)).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 12, yRadius: 12).fill()
+        let text = NSAttributedString(string: b.title, attributes: [
+          .foregroundColor: NSColor.white, .font: readyFont,
+        ])
+        let size = text.size()
+        text.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
+      }
+      return
+    }
     NSColor.systemRed.setFill()
     NSBezierPath(ovalIn: NSRect(x: pill.minX + 14, y: pill.midY - 4, width: 8, height: 8)).fill()
     let attrs: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.white, .font: toastFont]

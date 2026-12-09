@@ -23,6 +23,7 @@ import 'core_app/dev_flags.dart';
 import 'features/intelligence/ai_settings.dart';
 import 'features/preparation/preparation_controller.dart';
 import 'features/personalization/personalization_controller.dart';
+import 'features/meeting_detection/call_apps.dart';
 import 'features/meeting_detection/meeting_detection_controller.dart';
 import 'features/memory/memory_controller.dart';
 import 'features/meeting_capture/meeting_capture_controller.dart';
@@ -141,6 +142,8 @@ class _MainAppState extends State<MainApp> {
   StreamSubscription<int>? _endRequestSub;
   MenuBarController? _menuBar;
   StreamSubscription<String>? _menuActionSub;
+  StreamSubscription<DetectedMeeting>? _alwaysSub;
+  StreamSubscription<DetectedMeeting>? _autoSub;
   StreamSubscription<String>? _fnSub;
   DateTime? _fnDownAt;
   // True while a dictation started from the key or the floater is in flight:
@@ -184,6 +187,8 @@ class _MainAppState extends State<MainApp> {
     unawaited(_recordRequestSub?.cancel());
     unawaited(_endRequestSub?.cancel());
     unawaited(_menuActionSub?.cancel());
+    unawaited(_alwaysSub?.cancel());
+    unawaited(_autoSub?.cancel());
     unawaited(_fnSub?.cancel());
     _levelTimer?.cancel();
     _debugTimer?.cancel();
@@ -341,6 +346,14 @@ class _MainAppState extends State<MainApp> {
     capture.setMicEnabled(true);
     final started = await capture.start(meetingTitle: 'Meeting');
     if (started && meeting.pid > 0) await _detection?.watch(meeting);
+  }
+
+  /// Saves "always" or "never" for the app behind [meeting].
+  Future<void> _setRuleFor(DetectedMeeting meeting, String rule) async {
+    final settings = _aiSettings;
+    final app = CallApp.forBundle(meeting.bundleId);
+    if (settings == null || app == null) return;
+    await settings.update(appRules: {...settings.appRules, app.id: rule});
   }
 
   static const _meetingAppHints = [
@@ -755,7 +768,15 @@ class _MainAppState extends State<MainApp> {
         ? 'working'
         : (_detection?.pending != null ? 'ready' : 'idle');
     unawaited(
-      _menuBar?.setState(recording: recording, floater: floater, label: label),
+      _menuBar?.setState(
+        recording: recording,
+        floater: floater,
+        label: floater == 'ready'
+            ? (CallApp.forBundle(_detection?.pending?.bundleId)?.shortName ??
+                  _detection?.pending?.name ??
+                  '')
+            : label,
+      ),
     );
   }
 
@@ -829,6 +850,18 @@ class _MainAppState extends State<MainApp> {
             if (capture != null && capture.state.isActive) {
               unawaited(capture.stop());
             }
+          } else if (action == 'always' || action == 'never') {
+            final pending = detection.pending;
+            if (pending != null) {
+              unawaited(_setRuleFor(pending, action));
+              if (action == 'always') {
+                unawaited(_recordFromMenu());
+              } else {
+                unawaited(detection.dismiss());
+              }
+            }
+          } else if (action == 'notnow') {
+            unawaited(detection.dismiss());
           } else {
             unawaited(_recordFromMenu());
           }
@@ -848,6 +881,17 @@ class _MainAppState extends State<MainApp> {
             unawaited(capture.stop());
           }
         });
+        void pushRules() => unawaited(detection.setRules(aiSettings.appRules));
+        aiSettings.addListener(pushRules);
+        pushRules();
+        _alwaysSub = detection.alwaysChosen.listen(
+          (m) => unawaited(_setRuleFor(m, 'always')),
+        );
+        _autoSub = detection.autoStarted.listen(
+          (m) => _menuBar?.toast(
+            'Recording ${m.name}. Change in Settings > Meetings',
+          ),
+        );
         _recordRequestSub = detection.recordRequests.listen(
           (meeting) => unawaited(_recordDetected(meeting)),
         );
