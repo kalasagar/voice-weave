@@ -67,7 +67,7 @@ class DictationFlow {
     required this.onState,
     required this.onTranscriptSaved,
     required this.onAudioSaved,
-    this.onDeferred,
+    this.onFailed,
   }) : _store = store,
        _transcriber = SavedAudioTranscriber(store) {
     _controller = DictationController(
@@ -82,9 +82,17 @@ class DictationFlow {
   final void Function() onTranscriptSaved;
   final void Function() onAudioSaved;
 
-  /// Called with the audio asset id when transcription could not run because
-  /// the Mac is short of memory, so the audio can be queued and done later.
-  final void Function(String assetId)? onDeferred;
+  /// Called when a dictation's audio is safe but a later step failed, so it
+  /// can be queued and retried from that step. [stage] is 'transcribe' or
+  /// 'save'; [memoryBusy] means the Mac was short of memory, which clears
+  /// by itself.
+  final void Function(
+    String assetId,
+    String stage,
+    String message,
+    bool memoryBusy,
+  )?
+  onFailed;
   final EncryptedMeetingStore _store;
   final SavedAudioTranscriber _transcriber;
   static const _channel = MethodChannel('voiceweave/dictation');
@@ -475,15 +483,13 @@ class DictationFlow {
         r'memory.{0,12}pressure',
         caseSensitive: false,
       ).hasMatch('$error $message');
-      final handler = onDeferred;
-      if (memoryBusy &&
-          !fromQueue &&
-          !_cancelTranscription &&
-          handler != null) {
-        handler(audio.assetId);
-        message =
-            'The Mac is short of memory. Your audio is saved and queued; '
-            'it will be transcribed automatically.';
+      final handler = onFailed;
+      if (!fromQueue && !_cancelTranscription && handler != null) {
+        handler(audio.assetId, 'transcribe', message, memoryBusy);
+        message = memoryBusy
+            ? 'The Mac is short of memory. Your audio is saved and queued; '
+                  'it will be transcribed automatically.'
+            : '$message Your audio is saved. Retry it from the queue.';
       }
       await _releaseAfterFailure(message);
     }
@@ -520,6 +526,7 @@ class DictationFlow {
       await _store.saveDictationTranscript(pending);
       await _channel.invokeMethod<void>('releaseTranscriptProtection');
     } catch (error) {
+      onFailed?.call(pending.assetId, 'save', _message(error), false);
       _set(
         DictationPhase.saveFailed,
         '${_message(error)} Copy the text if needed, then retry saving.',

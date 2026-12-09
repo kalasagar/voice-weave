@@ -23,7 +23,10 @@ import 'core_app/debug_seed.dart';
 import 'core_app/dev_flags.dart';
 import 'features/intelligence/ai_settings.dart';
 import 'features/preparation/preparation_controller.dart';
+import 'features/personalization/dictation_rendering.dart';
 import 'features/personalization/personalization_controller.dart';
+import 'features/personalization/vocabulary_apply.dart'
+    show vocabularyApplyMaxTerms;
 import 'features/meeting_detection/call_apps.dart';
 import 'features/meeting_detection/meeting_detection_controller.dart';
 import 'features/memory/memory_controller.dart';
@@ -159,6 +162,7 @@ class _MainAppState extends State<MainApp> {
   PersonalizationController? _personalization;
   List<DictationTranscriptSummary> _history = const [];
   String? _historyNext;
+  List<DictationEntry> _entries = const [];
   String? _historyMessage;
   String? _historyText;
   bool _historyLoading = false;
@@ -797,8 +801,18 @@ class _MainAppState extends State<MainApp> {
         selectedModel: () => _selectedModel,
         onTranscriptSaved: () => unawaited(_loadHistory()),
         onAudioSaved: () => unawaited(_loadAudio()),
-        onDeferred: (assetId) => unawaited(
-          _queue?.enqueue(QueueJob(kind: JobKind.dictation, id: assetId)) ??
+        onFailed: (assetId, stage, message, memoryBusy) => unawaited(
+          _queue?.enqueue(
+                QueueJob(
+                  kind: JobKind.dictation,
+                  id: assetId,
+                  stage: stage,
+                  // Memory pressure retries by itself; anything else waits
+                  // for the user to press Retry.
+                  failed: !memoryBusy,
+                  message: message,
+                ),
+              ) ??
               Future.value(),
         ),
         onState: (state) {
@@ -1217,12 +1231,57 @@ class _MainAppState extends State<MainApp> {
   }
 
   /// Copies the full text of one of the recent dictations.
+  /// Reads each dictation's full text and shows it cleaned up (fillers out,
+  /// your vocabulary applied); the raw transcript stays available beside it.
+  Future<void> _buildEntries() async {
+    final store = _store;
+    if (store == null) return;
+    final shown = List.of(_history);
+    final vocabulary = <VocabularyTerm>[];
+    try {
+      String? after;
+      do {
+        final page = await store.listVocabularyTerms(limit: 25, afterId: after);
+        vocabulary.addAll(page.terms);
+        after = page.nextAfterId;
+      } while (after != null && vocabulary.length < vocabularyApplyMaxTerms);
+    } catch (_) {
+      // Without the vocabulary the text is still cleaned of fillers.
+    }
+    final out = <DictationEntry>[];
+    for (final t in shown) {
+      try {
+        final full = await store.readDictationTranscript(t.id);
+        final rendering = renderForTarget(
+          sourceText: full.text,
+          vocabulary: vocabulary,
+          appStyle: 'clean-up',
+        );
+        out.add((
+          id: t.id,
+          text: rendering.suggestedText,
+          original: full.text,
+          at: t.createdAt.toLocal(),
+        ));
+      } catch (_) {
+        out.add((
+          id: t.id,
+          text: t.preview,
+          original: t.preview,
+          at: t.createdAt.toLocal(),
+        ));
+      }
+    }
+    if (mounted) setState(() => _entries = out);
+  }
+
   Future<void> _copyDictationById(String id) async {
     final store = _store;
     if (store == null) return;
     try {
-      final transcript = await store.readDictationTranscript(id);
-      await Clipboard.setData(ClipboardData(text: transcript.text));
+      final cleaned = _entries.where((e) => e.id == id).firstOrNull?.text;
+      final text = cleaned ?? (await store.readDictationTranscript(id)).text;
+      await Clipboard.setData(ClipboardData(text: text));
       _menuBar?.toast('Copied');
     } catch (_) {
       _menuBar?.toast('Could not copy that dictation');
@@ -1297,12 +1356,11 @@ class _MainAppState extends State<MainApp> {
 
   /// Runs one queued job. Temporary trouble (memory pressure, another step
   /// still running) asks the queue to wait; anything else marks it failed.
-  Future<({JobResult result, String? message})> _runQueuedJob(
-    QueueJob job,
-  ) async {
+  Future<JobOutcome> _runQueuedJob(QueueJob job) async {
     const waiting = (
       result: JobResult.retryLater,
       message: 'Waiting for memory to free up',
+      stage: null,
     );
     switch (job.kind) {
       case JobKind.meeting:
@@ -1313,10 +1371,14 @@ class _MainAppState extends State<MainApp> {
           title: job.title.isEmpty ? 'Meeting' : job.title,
           startedAt: job.addedAt,
         );
-        if (ok) return (result: JobResult.done, message: null);
+        if (ok) return (result: JobResult.done, message: null, stage: null);
         return autopilot.lastFailureRetryable
             ? waiting
-            : (result: JobResult.failed, message: autopilot.status.message);
+            : (
+                result: JobResult.failed,
+                message: autopilot.status.message,
+                stage: 'transcribe',
+              );
       case JobKind.dictation:
         final flow = _dictationFlow;
         final phase = flow?.state.phase;
@@ -1328,6 +1390,7 @@ class _MainAppState extends State<MainApp> {
           return (
             result: JobResult.retryLater,
             message: 'Waiting for dictation to finish',
+            stage: null,
           );
         }
         final before = flow.state;
@@ -1337,11 +1400,18 @@ class _MainAppState extends State<MainApp> {
         if (after.phase == DictationPhase.review ||
             after.phase == DictationPhase.ready) {
           _menuBar?.toast('A queued dictation is ready in Dictation');
-          return (result: JobResult.done, message: null);
+          return (result: JobResult.done, message: null, stage: null);
         }
+        final stage = after.phase == DictationPhase.saveFailed
+            ? 'save'
+            : 'transcribe';
         return MeetingAutopilot.looksLikeMemoryPressure(after.message)
-            ? waiting
-            : (result: JobResult.failed, message: after.message);
+            ? (
+                result: JobResult.retryLater,
+                message: after.message,
+                stage: stage,
+              )
+            : (result: JobResult.failed, message: after.message, stage: stage);
     }
   }
 
@@ -1537,6 +1607,7 @@ class _MainAppState extends State<MainApp> {
             ? 'No saved transcripts.'
             : null;
       });
+      unawaited(_buildEntries());
     } catch (error) {
       if (mounted && request == _historyRequest) {
         setState(() => _historyMessage = _localError(error));
@@ -1710,7 +1781,13 @@ class _MainAppState extends State<MainApp> {
             phase == DictationPhase.preparing,
         items: [
           for (final d in _history)
-            (id: d.id, text: d.preview, at: d.createdAt.toLocal()),
+            _entries.where((e) => e.id == d.id).firstOrNull ??
+                (
+                  id: d.id,
+                  text: d.preview,
+                  original: d.preview,
+                  at: d.createdAt.toLocal(),
+                ),
         ],
         hasMore: _historyNext != null,
         loadingMore: _historyLoading,

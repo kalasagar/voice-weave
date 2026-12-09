@@ -26,6 +26,7 @@ class QueueJob {
     this.failed = false,
     this.message,
     this.finishedAt,
+    this.stage,
   }) : addedAt = addedAt ?? DateTime.now();
 
   final JobKind kind;
@@ -40,6 +41,10 @@ class QueueJob {
   /// Set once the job is finished (done or given up on).
   DateTime? finishedAt;
 
+  /// The step that failed or is waiting to be retried: 'transcribe', 'clean'
+  /// or 'save'. Null when nothing has gone wrong.
+  String? stage;
+
   Map<String, Object?> toJson() => {
     'kind': kind.name,
     'id': id,
@@ -48,6 +53,7 @@ class QueueJob {
     'failed': failed,
     'message': message,
     'finishedAt': finishedAt?.toIso8601String(),
+    'stage': stage,
   };
 
   static QueueJob? fromJson(Object? raw) {
@@ -63,13 +69,14 @@ class QueueJob {
       failed: raw['failed'] == true,
       message: raw['message'] as String?,
       finishedAt: DateTime.tryParse('${raw['finishedAt']}'),
+      stage: raw['stage'] as String?,
     );
   }
 }
 
-typedef JobRunner = Future<({JobResult result, String? message})> Function(
-  QueueJob job,
-);
+typedef JobOutcome = ({JobResult result, String? message, String? stage});
+
+typedef JobRunner = Future<JobOutcome> Function(QueueJob job);
 
 /// Everything that needs the speech model or a summary goes through here,
 /// one job at a time in the order it arrived, so nothing is dropped when the
@@ -240,6 +247,7 @@ class ProcessingQueue extends ChangeNotifier {
         switch (outcome.result) {
           case JobResult.done:
             _jobs.remove(next);
+            next.stage = null;
             next.finishedAt = DateTime.now();
             _finished.add(next);
             _finished.sort((a, b) => b.addedAt.compareTo(a.addedAt));
@@ -249,12 +257,14 @@ class ProcessingQueue extends ChangeNotifier {
           case JobResult.failed:
             next
               ..failed = true
+              ..stage = outcome.stage ?? next.stage
               ..message = outcome.message;
             // Failed jobs go to the back so they never block the rest.
             _jobs
               ..remove(next)
               ..add(next);
           case JobResult.retryLater:
+            next.stage = outcome.stage ?? next.stage;
             holdReason = outcome.message ?? 'Waiting to try again';
             notifyListeners();
             await _save();

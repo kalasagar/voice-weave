@@ -14,10 +14,12 @@ class DictationPage extends StatelessWidget {
     super.key,
     required this.services,
     required this.onShowKeyboard,
+    required this.onShowAll,
   });
 
   final AppServices services;
   final VoidCallback onShowKeyboard;
+  final VoidCallback onShowAll;
 
   @override
   Widget build(BuildContext context) {
@@ -126,59 +128,113 @@ class DictationPage extends StatelessWidget {
     );
   }
 
-  /// Work waiting for the speech model, newest first, with where each stands.
+  /// Work waiting for the speech model, newest first. Each row shows how far
+  /// it got, where it stopped, and a Retry that resumes from that step.
   Widget _queue() => ListenableBuilder(
     listenable: services.queue,
     builder: (context, _) {
       final q = services.queue;
-      final jobs = q.recent;
+      final open = [
+        for (final j in q.recent)
+          if (!q.isDone(j)) j,
+      ];
+      final failed = q.failedJobs.length;
+      final working = q.current == null ? 0 : 1;
+      final waiting = q.waiting.length - working;
+      final done = q.recent.where(q.isDone).length;
+      Widget count(String text, Color color, Color fill) => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: Pill(text, color: color, fill: fill),
+      );
+      Widget step(String name, int state) {
+        // 0 pending, 1 done, 2 working, 3 failed
+        final (mark, color, fill) = switch (state) {
+          1 => ('\u2713 ', green, const Color(0x1F1B7F3B)),
+          2 => ('\u2026 ', accent, soft),
+          3 => ('\u2715 ', red, const Color(0x1FB3261E)),
+          _ => ('', muted, const Color(0xFFF1F3F5)),
+        };
+        return Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: Pill('$mark$name', color: color, fill: fill),
+        );
+      }
+
       Widget row(QueueJob j) {
-        final done = q.isDone(j);
         final running = identical(q.current, j);
-        final (label, color, fill) = done
-            ? ('Done', green, const Color(0x1F1B7F3B))
-            : j.failed
-            ? ('Failed', red, const Color(0x1FB3261E))
-            : running
-            ? ('Transcribing', accent, soft)
-            : ('Waiting', amber, const Color(0x1FB26A00));
+        const order = ['transcribe', 'clean', 'save'];
+        final at = j.stage == null ? -1 : order.indexOf(j.stage!);
+        int state(int i) {
+          // i: 0 recorded, 1 transcribed, 2 cleaned up, 3 saved
+          if (i == 0) return 1;
+          if (j.failed || (j.stage != null && !running)) {
+            if (at < 0) return 0;
+            return i - 1 < at ? 1 : (i - 1 == at ? 3 : 0);
+          }
+          if (running) return i == 1 ? 2 : 0;
+          return 0;
+        }
+
         final what = j.kind == JobKind.dictation
             ? 'Dictation'
             : (j.title.isEmpty ? 'Meeting' : j.title);
+        final note = j.failed
+            ? (j.message ?? 'Could not be finished.')
+            : running
+            ? 'Working on it now.'
+            : (q.holdReason ??
+                  'Next in line. Starts when the one above finishes.');
         return Container(
           decoration: const BoxDecoration(
             border: Border(top: BorderSide(color: line)),
           ),
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          child: Row(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      what,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '$what  \u00b7  recorded ${_ago(j.addedAt)}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13.5,
+                      ),
                     ),
-                    Text(
-                      done
-                          ? 'Recorded ${_ago(j.addedAt)}. Transcribed and saved.'
-                          : j.failed
-                          ? 'Recorded ${_ago(j.addedAt)}. ${j.message ?? 'Could not be finished.'}'
-                          : running
-                          ? 'Recorded ${_ago(j.addedAt)}. Working on it now.'
-                          : 'Recorded ${_ago(j.addedAt)}. ${q.holdReason ?? 'Next in line.'}',
-                      style: const TextStyle(fontSize: 12, color: muted),
+                  ),
+                  if (j.failed)
+                    OutlinedButton(
+                      onPressed: () => q.retry(j.kind, j.id),
+                      child: const Text('Retry from here'),
+                    )
+                  else
+                    Pill(
+                      running ? 'Transcribing' : 'Waiting',
+                      color: running ? accent : amber,
+                      fill: running ? soft : const Color(0x1FB26A00),
                     ),
-                  ],
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                runSpacing: 4,
+                children: [
+                  step('Recorded', state(0)),
+                  step('Transcribed', state(1)),
+                  step('Cleaned up', state(2)),
+                  step('Saved', state(3)),
+                ],
+              ),
+              const SizedBox(height: 5),
+              Text(
+                note,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: muted,
+                  height: 1.35,
                 ),
               ),
-              if (j.failed)
-                TextButton(
-                  onPressed: () => q.retry(j.kind, j.id),
-                  child: const Text('Retry'),
-                ),
-              Pill(label, color: color, fill: fill),
             ],
           ),
         );
@@ -188,14 +244,48 @@ class DictationPage extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 16),
         child: _card(
           title: 'QUEUE',
-          child: jobs.isEmpty
-              ? const Text(
-                  'Nothing waiting. Every recording has been transcribed. '
-                  'If the Mac is short of memory, recordings wait here and '
-                  'finish on their own.',
-                  style: TextStyle(color: muted, height: 1.4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (failed > 0)
+                    count('$failed failed', red, const Color(0x1FB3261E)),
+                  if (waiting > 0)
+                    count('$waiting waiting', amber, const Color(0x1FB26A00)),
+                  if (working > 0) count('$working working', accent, soft),
+                  count('$done done', green, const Color(0x1F1B7F3B)),
+                  const Spacer(),
+                  if (failed > 1)
+                    OutlinedButton(
+                      onPressed: q.retryAllFailed,
+                      child: const Text('Retry all failed'),
+                    ),
+                ],
+              ),
+              if (open.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 10),
+                  child: Text(
+                    'Nothing waiting. Every recording has been transcribed. '
+                    'If the Mac is short of memory, recordings wait here and '
+                    'finish on their own.',
+                    style: TextStyle(color: muted, height: 1.4),
+                  ),
                 )
-              : Column(children: [for (final j in jobs) row(j)]),
+              else ...[
+                const SizedBox(height: 6),
+                for (final j in open) row(j),
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Retry resumes at the step that failed. Audio is never re-recorded.',
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       );
     },
@@ -444,11 +534,11 @@ class DictationPage extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 14, 16, 8),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
           child: Row(
             children: [
-              Expanded(
+              const Expanded(
                 child: Text(
                   'ALL DICTATIONS',
                   style: TextStyle(
@@ -459,9 +549,15 @@ class DictationPage extends StatelessWidget {
                   ),
                 ),
               ),
-              Text(
-                'Copy any to reuse',
-                style: TextStyle(fontSize: 12, color: muted),
+              TextButton.icon(
+                onPressed: onShowAll,
+                icon: const Icon(Icons.arrow_forward, size: 14),
+                iconAlignment: IconAlignment.end,
+                label: Text(
+                  d.items.isEmpty
+                      ? 'Show all'
+                      : 'Show all ${d.items.length}${d.hasMore ? '+' : ''}',
+                ),
               ),
             ],
           ),
@@ -474,7 +570,7 @@ class DictationPage extends StatelessWidget {
               style: TextStyle(color: muted),
             ),
           ),
-        for (final e in d.items)
+        for (final e in d.items.take(4))
           Container(
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: line)),
@@ -507,14 +603,13 @@ class DictationPage extends StatelessWidget {
               ],
             ),
           ),
-        if (d.hasMore)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-            child: TextButton(
-              onPressed: d.loadingMore ? null : d.onLoadMore,
-              child: Text(d.loadingMore ? 'Loading…' : 'Show older dictations'),
-            ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: Text(
+            'Shown cleaned up: fillers removed, your vocabulary applied.',
+            style: TextStyle(fontSize: 12, color: muted),
           ),
+        ),
       ],
     ),
   );

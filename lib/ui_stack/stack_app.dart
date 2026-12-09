@@ -14,6 +14,7 @@ import '../ui_kit/ds.dart';
 import '../ui_kit/recording_terms.dart';
 import '../ui_kit/settings_body.dart';
 import 'dictation_page.dart';
+import 'dictations_page.dart';
 import 'inbox_page.dart';
 import 'keyboard_page.dart';
 import 'meetings_page.dart';
@@ -183,7 +184,7 @@ class _StackAppState extends State<StackApp> {
             (id == 'inbox' &&
                 const {'mine', 'followup', 'rejected'}.contains(_page)) ||
             (id == 'meetings' && _page == 'search') ||
-            (id == 'dictate' && _page == 'keys');
+            (id == 'dictate' && (_page == 'keys' || _page == 'dictations'));
         return Tooltip(
           message: tip,
           preferBelow: false,
@@ -318,7 +319,7 @@ class _StackAppState extends State<StackApp> {
     'followup' => 'Follow up',
     'rejected' => 'Rejected',
     'meetings' || 'search' => 'Meetings',
-    'dictate' => 'Dictation',
+    'dictate' || 'dictations' => 'Dictation',
     'keys' => 'Keyboard',
     'vocab' => 'Vocabulary',
     'prepare' => 'Prepare',
@@ -490,7 +491,9 @@ class _StackAppState extends State<StackApp> {
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
               child: MeetingCaptureView(s.capture),
             ),
-          if (s.queue.waiting.isNotEmpty || s.queue.failedJobs.isNotEmpty)
+          if (_page != 'dictate' &&
+              _page != 'dictations' &&
+              (s.queue.waiting.isNotEmpty || s.queue.failedJobs.isNotEmpty))
             _queueStrip(),
           if (busy || stage == AutopilotStage.error)
             Padding(
@@ -564,6 +567,12 @@ class _StackAppState extends State<StackApp> {
         return DictationPage(
           services: s,
           onShowKeyboard: () => setState(() => _page = 'keys'),
+          onShowAll: () => setState(() => _page = 'dictations'),
+        );
+      case 'dictations':
+        return DictationsPage(
+          services: s,
+          onBack: () => setState(() => _page = 'dictate'),
         );
       case 'keys':
         return KeyboardPage(onBack: () => setState(() => _page = 'dictate'));

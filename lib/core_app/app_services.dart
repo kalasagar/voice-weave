@@ -14,7 +14,13 @@ import '../storage/encrypted_meeting_store.dart';
 import 'commitments_board.dart';
 
 /// One dictation in the history, newest first.
-typedef DictationEntry = ({String id, String text, DateTime at});
+/// [text] is the cleaned-up text; [original] is the raw transcript.
+typedef DictationEntry = ({
+  String id,
+  String text,
+  String original,
+  DateTime at,
+});
 
 /// What a UI needs to know about dictation, and the two things it can ask for.
 @immutable
