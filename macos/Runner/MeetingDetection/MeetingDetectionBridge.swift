@@ -111,6 +111,17 @@ final class MeetingDetectionBridge: NSObject {
     case "setRules":
       rules = (call.arguments as? [String: String]) ?? [:]
       reply(nil)
+    case "pickFolder":
+      // The sandbox only lets the app read a folder the user chose here.
+      DispatchQueue.main.async {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = (call.arguments as? String) ?? "Choose a folder"
+        reply(panel.runModal() == .OK ? panel.url?.path : nil)
+      }
     case "loginItemStatus":
       reply(Self.loginItemStatus())
     case "setLoginItem":

@@ -10,6 +10,7 @@ import '../core_app/debug_hooks.dart';
 import '../features/intelligence/ai_settings_card.dart';
 import '../features/intelligence/ai_settings.dart';
 import '../features/intelligence/usage_ledger.dart';
+import '../features/memory/vaani_importer.dart';
 import '../features/permissions/permissions_strip.dart';
 import '../features/meeting_detection/call_apps.dart';
 import 'ds.dart';
@@ -834,6 +835,46 @@ class _MeetingTogglesState extends State<_MeetingToggles> {
   /// "enabled", "requiresApproval" or "off"; null until macOS answers.
   String? _login;
   String? _loginError;
+  String? _importStatus;
+  bool _importing = false;
+
+  /// Copies Vaani meetings from a folder the user picks. Running it again
+  /// only adds meetings that are not here yet.
+  Future<void> _importVaani() async {
+    final path = await _channel.invokeMethod<String>(
+      'pickFolder',
+      'Choose the folder Vaani saves meetings to',
+    );
+    if (path == null || !mounted) return;
+    setState(() {
+      _importing = true;
+      _importStatus = 'Reading meetings…';
+    });
+    try {
+      final result = await VaaniImporter(widget.services.store).importFrom(
+        Directory(path),
+        onProgress: (done, total) {
+          if (mounted)
+            setState(() => _importStatus = 'Imported $done of $total…');
+        },
+      );
+      await widget.services.memory.refreshMeetings();
+      await widget.services.board.load();
+      if (mounted) {
+        setState(() {
+          _importStatus = result.imported + result.skipped + result.failed == 0
+              ? 'No Vaani meetings found in that folder.'
+              : '${result.imported} imported, ${result.skipped} already here'
+                    '${result.failed > 0 ? ', ${result.failed} could not be read' : ''}.';
+        });
+      }
+    } catch (_) {
+      if (mounted)
+        setState(() => _importStatus = 'Could not read that folder.');
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
 
   @override
   void initState() {
@@ -964,6 +1005,37 @@ class _MeetingTogglesState extends State<_MeetingToggles> {
                   for (var i = 0; i < CallApp.all.length; i++)
                     _appRow(st, CallApp.all[i], top: i > 0),
                 ],
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 18, bottom: 8),
+              child: Text(
+                'BRING IN OLDER MEETINGS',
+                style: TextStyle(
+                  fontSize: 11,
+                  letterSpacing: .8,
+                  color: muted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Container(
+              width: double.infinity,
+              decoration: _card,
+              child: _optionRow(
+                'Import from Vaani',
+                _importStatus ?? 'Choose the Meetings folder. Transcripts, summaries and notes are copied; audio is not',
+                _importing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : OutlinedButton(
+                        onPressed: _importVaani,
+                        child: const Text('Choose folder'),
+                      ),
+                top: false,
               ),
             ),
             const Padding(

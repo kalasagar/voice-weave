@@ -37,6 +37,7 @@ import 'presentation/presentation_state.dart';
 import 'presentation/voiceweave_shell.dart';
 import 'core_app/app_services.dart';
 import 'core_app/commitments_board.dart';
+import 'features/memory/vaani_importer.dart';
 import 'core_app/debug_hooks.dart';
 import 'ui_stack/stack_app.dart';
 import 'storage/encrypted_meeting_store.dart';
@@ -784,6 +785,18 @@ class _MainAppState extends State<MainApp> {
               }
             case 'focustab':
               debugFocusTab.value = int.parse(parts[1]);
+            case 'importvaani':
+              // Throwaway database only: runs the Vaani importer on a folder.
+              {
+                final r = await VaaniImporter(
+                  _store!,
+                ).importFrom(Directory(parts[1]));
+                await _memory!.refreshMeetings();
+                File('/tmp/vw-import.txt').writeAsStringSync(
+                  'imported=${r.imported} skipped=${r.skipped} failed=${r.failed}\n',
+                  mode: FileMode.append,
+                );
+              }
             case 'tab':
               debugMeetingTab.value = int.parse(parts[1]);
             case 'filter':
