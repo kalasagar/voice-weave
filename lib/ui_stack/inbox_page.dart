@@ -91,12 +91,73 @@ class _InboxPageState extends State<InboxPage> {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            _weekStrip(board),
             const SizedBox(height: 14),
             if (groups.isEmpty) _empty(board),
             for (final g in groups.values) _card(g),
           ],
         );
       },
+    );
+  }
+
+  /// This week's promises at a glance: proposed, accepted and done.
+  Widget _weekStrip(CommitmentsBoard board) {
+    final since = DateTime.now().subtract(const Duration(days: 7));
+    final week = board.items
+        .where(
+          (i) => i.item.createdAt.isAfter(since) && i.stage != Stage.rejected,
+        )
+        .toList();
+    if (week.isEmpty) return const SizedBox.shrink();
+    final accepted = week
+        .where((i) => i.stage != Stage.review && i.stage != Stage.rejected)
+        .length;
+    final done = week.where((i) => i.item.status == 'done').length;
+    Widget chip(String n, String label, Color c) => Padding(
+      padding: const EdgeInsets.only(right: 22),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text(
+            n,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: c,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(label, style: const TextStyle(fontSize: 12.5, color: muted)),
+        ],
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: line),
+      ),
+      child: Row(
+        children: [
+          const Text(
+            'THIS WEEK',
+            style: TextStyle(
+              fontSize: 11,
+              letterSpacing: .8,
+              color: muted,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 18),
+          chip('${week.length}', 'promised', ink),
+          chip('$accepted', 'accepted', accent),
+          chip('$done', 'done', green),
+        ],
+      ),
     );
   }
 

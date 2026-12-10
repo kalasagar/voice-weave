@@ -9,6 +9,7 @@ import '../core_app/app_services.dart';
 import '../core_app/debug_hooks.dart';
 import '../features/intelligence/ai_settings_card.dart';
 import '../features/intelligence/ai_settings.dart';
+import '../features/intelligence/usage_ledger.dart';
 import '../features/permissions/permissions_strip.dart';
 import '../features/meeting_detection/call_apps.dart';
 import 'ds.dart';
@@ -469,6 +470,66 @@ class _RecordingTerms extends StatelessWidget {
   );
 }
 
+/// What has actually left this Mac so far, from the usage ledger.
+class _UsageRows extends StatelessWidget {
+  const _UsageRows();
+
+  String _size(int chars) => chars < 1000
+      ? '$chars characters'
+      : chars < 1000000
+      ? '${(chars / 1000).toStringAsFixed(1)} thousand characters'
+      : '${(chars / 1000000).toStringAsFixed(2)} million characters';
+
+  String _ago(DateTime d) {
+    final m = DateTime.now().difference(d).inMinutes;
+    if (m < 1) return 'just now';
+    if (m < 60) return '$m min ago';
+    if (m < 1440) return '${m ~/ 60} h ago';
+    return '${m ~/ 1440} d ago';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ledger = UsageLedger.instance..load();
+    return ListenableBuilder(
+      listenable: ledger,
+      builder: (context, _) {
+        final none = ledger.copilotRequests == 0;
+        return Container(
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: line)),
+            color: Color(0xFFF6F8F9),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(
+                width: 190,
+                child: Text(
+                  'Sent so far',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  none
+                      ? 'Nothing. No text has been sent to Copilot, and no audio ever is.'
+                      : '${ledger.copilotRequests} request${ledger.copilotRequests == 1 ? '' : 's'} to Copilot, '
+                            '${_size(ledger.copilotChars)} of text'
+                            '${ledger.lastCopilotAt == null ? '' : ', last ${_ago(ledger.lastCopilotAt!)}'}. '
+                            'Audio sent: none.',
+                  style: const TextStyle(height: 1.4),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _Privacy extends StatelessWidget {
   const _Privacy();
 
@@ -532,6 +593,7 @@ class _Privacy extends StatelessWidget {
           'Only the transcript text, and only if you allow Copilot. Otherwise a local model is used.',
           'Text only',
         ),
+        const _UsageRows(),
         const Padding(
           padding: EdgeInsets.all(16),
           child: Text(

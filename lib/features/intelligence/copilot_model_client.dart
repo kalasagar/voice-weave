@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'local_model_client.dart';
+import 'usage_ledger.dart';
 
 /// Runs one prompt through the GitHub Copilot CLI in non-interactive mode.
 ///
@@ -80,6 +81,11 @@ class CopilotModelClient implements ChatModelClient {
         model,
       ], workingDirectory: scratch.path);
       _process = process;
+      unawaited(
+        UsageLedger.instance.recordCopilot(
+          systemPrompt.length + userPrompt.length,
+        ),
+      );
       var cancelled = false;
       cancellation?.listen(() {
         cancelled = true;
