@@ -767,6 +767,19 @@ class _MainAppState extends State<MainApp> {
               }
               await _memory!.refreshMeetings();
               await _commitmentsBoard?.load();
+            case 'acceptseed':
+              // Throwaway database only: sorts some proposals into Mine and
+              // Follow up so the Focus screen can be captured.
+              {
+                final board = _commitmentsBoard!;
+                final open = [
+                  for (final i in board.items)
+                    if (i.stage == Stage.review) i.item,
+                ];
+                for (var k = 0; k < open.length; k++) {
+                  await board.setStatus(open[k], k < 4 ? 'mine' : 'followup');
+                }
+              }
             case 'tab':
               debugMeetingTab.value = int.parse(parts[1]);
             case 'filter':

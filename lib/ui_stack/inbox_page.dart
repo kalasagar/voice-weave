@@ -350,11 +350,11 @@ class _InboxPageState extends State<InboxPage> {
 
 /// Mine and Follow up, always visible beside the inbox and the meetings.
 /// "Dev will size…" shown as a bold owner then the task.
-Widget _railText(String text) {
+Widget railText(String text, {bool keepVerb = false, double size = 13}) {
   final m = RegExp(
     r'^([A-Z][\w.\-]*(?: [A-Z][\w.\-]*)?) (will|to|should) (.*)$',
   ).firstMatch(text);
-  final style = const TextStyle(fontSize: 13, height: 1.3, color: ink);
+  final style = TextStyle(fontSize: size, height: 1.3, color: ink);
   if (m == null) {
     return Text(
       text,
@@ -364,7 +364,11 @@ Widget _railText(String text) {
     );
   }
   var rest = m.group(3)!;
-  rest = rest[0].toUpperCase() + rest.substring(1);
+  if (keepVerb) {
+    rest = '${m.group(2)} $rest';
+  } else {
+    rest = rest[0].toUpperCase() + rest.substring(1);
+  }
   return Text.rich(
     TextSpan(
       style: style,
@@ -464,7 +468,7 @@ class CommitmentsRail extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _railText(e.item.text),
+                                railText(e.item.text),
                                 if (e.item.dueAt != null)
                                   Text(
                                     'due ${dueLabel(e.item.dueAt)}',

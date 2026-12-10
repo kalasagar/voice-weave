@@ -16,6 +16,7 @@ import '../ui_kit/settings_body.dart';
 import '../ui_kit/toast_host.dart';
 import 'dictation_page.dart';
 import 'dictations_page.dart';
+import 'focus_page.dart';
 import 'inbox_page.dart';
 import 'keyboard_page.dart';
 import 'meetings_page.dart';
@@ -36,7 +37,7 @@ class StackApp extends StatefulWidget {
 }
 
 class _StackAppState extends State<StackApp> {
-  String _page = 'inbox';
+  String _page = 'focus';
   bool _stylesLoaded = false;
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
@@ -184,8 +185,8 @@ class _StackAppState extends State<StackApp> {
       Widget item(String id, IconData icon, String tip, {int badge = 0}) {
         final on =
             _page == id ||
-            (id == 'inbox' &&
-                const {'mine', 'followup', 'rejected'}.contains(_page)) ||
+            (id == 'focus' && const {'mine', 'followup'}.contains(_page)) ||
+            (id == 'inbox' && _page == 'rejected') ||
             (id == 'meetings' && _page == 'search') ||
             (id == 'dictate' && (_page == 'keys' || _page == 'dictations'));
         return Tooltip(
@@ -276,6 +277,7 @@ class _StackAppState extends State<StackApp> {
               ),
               child: Image.asset('assets/brand/mark.png', fit: BoxFit.contain),
             ),
+            item('focus', Icons.center_focus_strong_outlined, 'Focus'),
             item(
               'inbox',
               Icons.inbox_outlined,
@@ -317,6 +319,7 @@ class _StackAppState extends State<StackApp> {
   // ----- top bar and status strips -----
 
   String get _title => switch (_page) {
+    'focus' => 'Focus',
     'inbox' => 'Inbox',
     'mine' => 'Mine',
     'followup' => 'Follow up',
@@ -552,6 +555,13 @@ class _StackAppState extends State<StackApp> {
 
   Widget _body() {
     switch (_page) {
+      case 'focus':
+        return FocusPage(
+          services: s,
+          onOpenSource: _openSource,
+          onReview: () => setState(() => _page = 'inbox'),
+          onShowStage: _showStage,
+        );
       case 'mine':
         return _listPage(Stage.mine);
       case 'followup':
@@ -608,7 +618,9 @@ class _StackAppState extends State<StackApp> {
           children: [
             IconButton(
               icon: const Icon(Icons.arrow_back, size: 18),
-              onPressed: () => setState(() => _page = 'inbox'),
+              onPressed: () => setState(
+                () => _page = stage == Stage.rejected ? 'inbox' : 'focus',
+              ),
             ),
             Text(
               switch (stage) {
