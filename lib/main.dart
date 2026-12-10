@@ -564,6 +564,11 @@ class _MainAppState extends State<MainApp> {
               );
             case 'dictate':
               unawaited(_dictationAction());
+            case 'snapfloater':
+              await const MethodChannel('voiceweave/menubar').invokeMethod<void>(
+                'debugSnapshot',
+                {'path': parts[1], 'mode': parts[2], 'label': parts.sublist(3).join(' ')},
+              );
             case 'toast':
               Toaster.instance.show(
                 'Rejected 1 commitment',

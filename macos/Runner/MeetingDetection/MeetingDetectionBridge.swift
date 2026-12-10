@@ -428,6 +428,28 @@ final class MenuBarBridge: NSObject {
         self.floaterEnabled = (call.arguments as? Bool) ?? true
         self.refresh()
         reply(nil)
+      case "debugSnapshot":
+        #if DEBUG
+        // Review harness: renders the floater alone, with a transparent
+        // background, so documentation images never include the screen.
+        if let args = call.arguments as? [String: Any], let path = args["path"] as? String,
+           let mode = args["mode"] as? String, let view = self.floaterView {
+          let saved = (view.mode, view.expanded, view.readyExpanded, view.label)
+          view.mode = mode
+          view.label = (args["label"] as? String) ?? ""
+          view.readyExpanded = mode == "ready"
+          let size = view.preferredSize()
+          view.frame = NSRect(origin: .zero, size: size)
+          if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+              try? png.write(to: URL(fileURLWithPath: path))
+            }
+          }
+          (view.mode, view.expanded, view.readyExpanded, view.label) = saved
+        }
+        #endif
+        reply(nil)
       case "toast":
         if let text = call.arguments as? String { self.showToast(text) }
         reply(nil)
