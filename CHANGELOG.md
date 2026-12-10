@@ -3,10 +3,12 @@
 ## Unreleased
 
 ### Changed
+- Memory pressure now stops work only at Critical. The WhisperKit 30-second cap and the fixed model allowlist are removed.
 - Deleting a meeting is one dialog that lists what goes (recording, transcript lines, commitments), offers audio only or the whole meeting with an option to also delete its commitments, closes itself, confirms with a toast and opens the next meeting.
 - Rejecting commitments, removing a vocabulary word and dismissing a failed queue job now show an Undo toast instead of acting silently.
 
 ### Added
+- Model warm-up at start (Settings > General): a one-second silent job loads the speech model, and a tiny prompt loads a local summary model, so the first dictation is not slow.
 - Select mode on Meetings, and an "empty recordings" banner with Review, to delete several meetings at once.
 - Delete a single dictation (text and audio) from All dictations.
 - Dismiss for failed queue jobs; dismissed recordings are not re-queued at start-up.

@@ -929,7 +929,7 @@ class _MainAppState extends State<MainApp> {
             unawaited(_syncConsent());
           }
         });
-        unawaited(_syncConsent());
+        unawaited(_syncConsent().then((_) => _warmUpModels()));
         _autopilot = MeetingAutopilot(
           store: store,
           transcription: _meetingTranscription!,
@@ -1567,6 +1567,40 @@ class _MainAppState extends State<MainApp> {
     } on MissingPluginException {
       if (mounted)
         setState(() => _modelError = 'System Settings is unavailable.');
+    }
+  }
+
+  /// Loads the speech model, and a local summary model if one is chosen, with
+  /// a tiny throwaway job once the app is up. Best effort and silent.
+  Future<void> _warmUpModels() async {
+    final settings = _aiSettings;
+    if (settings == null ||
+        !settings.warmUpModels ||
+        !settings.recordingConsent) {
+      return;
+    }
+    await Future<void>.delayed(const Duration(seconds: 4));
+    final flow = _dictationFlow;
+    final phase = flow?.state.phase;
+    if (flow != null &&
+        (phase == DictationPhase.ready || phase == DictationPhase.review)) {
+      await flow.warmUp();
+    }
+    if (settings.provider == AiProvider.local || !settings.copilotUsable) {
+      final client = settings.newClient(
+        isMemoryHealthy: () => true,
+        forceLocal: true,
+      );
+      try {
+        await client.chat(
+          systemPrompt: 'Reply with one word.',
+          userPrompt: 'Ready?',
+        );
+      } catch (_) {
+        // Warm-up only; a real summary reports its own errors.
+      } finally {
+        client.dispose();
+      }
     }
   }
 

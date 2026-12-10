@@ -281,6 +281,14 @@ class DictationFlow {
     }
   }
 
+  /// Loads the selected speech model in the background so the first dictation
+  /// is not slowed by model compilation.
+  Future<void> warmUp() async {
+    final model = selectedModel();
+    if (model == null) return;
+    await _transcriber.warmUp(model);
+  }
+
   Future<void> cancelTranscription() async {
     if (_state.phase != DictationPhase.transcribing) return;
     _cancelTranscription = true;

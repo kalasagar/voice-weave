@@ -32,6 +32,10 @@ class AiSettings extends ChangeNotifier {
   bool showFloater = true;
   bool tellSpeakersApart = false;
 
+  /// Load the speech model (and the local summary model) when the app starts,
+  /// so the first dictation or summary is not slow.
+  bool warmUpModels = true;
+
   /// Top bar: 'full' (title and search), 'compact' (search icon) or 'hidden'.
   String topBar = 'full';
   bool railLabels = false;
@@ -79,6 +83,7 @@ class AiSettings extends ChangeNotifier {
           settings.systemAudioVerified = raw['systemAudioVerified'] == true;
           settings.showFloater = raw['showFloater'] != false;
           settings.tellSpeakersApart = raw['tellSpeakersApart'] == true;
+          settings.warmUpModels = raw['warmUpModels'] != false;
           if (const {'full', 'compact', 'hidden'}.contains(raw['topBar'])) {
             settings.topBar = raw['topBar'] as String;
           }
@@ -149,6 +154,7 @@ class AiSettings extends ChangeNotifier {
     bool? systemAudioVerified,
     bool? showFloater,
     bool? tellSpeakersApart,
+    bool? warmUpModels,
     String? templateId,
     String? topBar,
     bool? railLabels,
@@ -167,6 +173,7 @@ class AiSettings extends ChangeNotifier {
     this.systemAudioVerified = systemAudioVerified ?? this.systemAudioVerified;
     this.showFloater = showFloater ?? this.showFloater;
     this.tellSpeakersApart = tellSpeakersApart ?? this.tellSpeakersApart;
+    this.warmUpModels = warmUpModels ?? this.warmUpModels;
     this.templateId = templateId ?? this.templateId;
     this.topBar = topBar ?? this.topBar;
     this.railLabels = railLabels ?? this.railLabels;
@@ -192,6 +199,7 @@ class AiSettings extends ChangeNotifier {
           'systemAudioVerified': this.systemAudioVerified,
           'showFloater': this.showFloater,
           'tellSpeakersApart': this.tellSpeakersApart,
+          'warmUpModels': this.warmUpModels,
           'templateId': this.templateId,
           'topBar': this.topBar,
           'railLabels': this.railLabels,

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 
 import '../core/audio.dart';
@@ -210,6 +212,46 @@ class SavedAudioTranscriber {
       Error.throwWithStackTrace(error, stack);
     } finally {
       _nativeRequested = false;
+      _busy = false;
+    }
+  }
+
+  /// Runs one second of silence through [modelId] so the model is compiled and
+  /// cached before the first real dictation. Best effort: any failure, or a
+  /// real job already running, is ignored.
+  Future<void> warmUp(String modelId) async {
+    if (_busy) return;
+    _busy = true;
+    var started = false;
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'modelProcessingAvailable',
+        modelId,
+      );
+      if (ok != true) return;
+      started = true;
+      await _channel.invokeMethod<void>('beginTranscription', {
+        'model': modelId,
+        'encoding': AudioEncoding.float32LittleEndian.name,
+        'sampleRateHz': 16000,
+        'channels': 1,
+        'interleaved': true,
+      });
+      await _channel.invokeMethod<void>('appendTranscription', {
+        'sequence': 0,
+        'startFrame': 0,
+        'frames': 16000,
+        'bytes': Uint8List(16000 * 4),
+      });
+      await _channel.invokeMapMethod<Object?, Object?>('finishTranscription');
+      started = false;
+    } catch (_) {
+      if (started) {
+        try {
+          await _channel.invokeMethod<void>('cancelTranscription');
+        } catch (_) {}
+      }
+    } finally {
       _busy = false;
     }
   }

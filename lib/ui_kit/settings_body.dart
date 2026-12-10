@@ -666,6 +666,11 @@ class _General extends StatelessWidget {
             InkWell(onTap: () => onGo('speech'), child: const Pill('Change')),
           ),
           _row(
+            'Warm up models at start',
+            'Loads the speech model (and a local summary model) early so the first dictation is fast',
+            _toggle(st.warmUpModels, (v) => st.update(warmUpModels: v)),
+          ),
+          _row(
             'Tell speakers apart',
             'Slower on long calls',
             _toggle(
