@@ -788,12 +788,27 @@ class _MainAppState extends State<MainApp> {
             case 'importvaani':
               // Throwaway database only: runs the Vaani importer on a folder.
               {
-                final r = await VaaniImporter(
-                  _store!,
-                ).importFrom(Directory(parts[1]));
+                final r = await VaaniImporter(_store!).importFrom(
+                  Directory(parts[1]),
+                  audioSince: DateTime.now().subtract(
+                    const Duration(days: 365),
+                  ),
+                );
                 await _memory!.refreshMeetings();
+                var assets = 0;
+                for (final m in r.recent) {
+                  final pg = await _store!.listAudioAssets(m.id, limit: 25);
+                  for (final a in pg.assets) {
+                    final x = await _store!.inspectAudioAsset(a.id);
+                    assets++;
+                    File('/tmp/vw-import.txt').writeAsStringSync(
+                      'asset ${a.sourceKind} frames=${x.frameCount} state=${x.state}\n',
+                      mode: FileMode.append,
+                    );
+                  }
+                }
                 File('/tmp/vw-import.txt').writeAsStringSync(
-                  'imported=${r.imported} skipped=${r.skipped} failed=${r.failed}\n',
+                  'imported=${r.imported} skipped=${r.skipped} failed=${r.failed} audio=${r.audioAdded} recent=${r.recent.length} assets=$assets\n',
                   mode: FileMode.append,
                 );
               }

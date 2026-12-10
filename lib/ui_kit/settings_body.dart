@@ -851,20 +851,45 @@ class _MeetingTogglesState extends State<_MeetingToggles> {
       _importStatus = 'Reading meetings…';
     });
     try {
-      final result = await VaaniImporter(widget.services.store).importFrom(
+      final services = widget.services;
+      final result = await VaaniImporter(services.store).importFrom(
         Directory(path),
+        audioSince: DateTime.now().subtract(const Duration(days: 7)),
         onProgress: (done, total) {
-          if (mounted)
-            setState(() => _importStatus = 'Imported $done of $total…');
+          if (mounted) {
+            setState(() => _importStatus = 'Importing $done of $total…');
+          }
         },
       );
-      await widget.services.memory.refreshMeetings();
-      await widget.services.board.load();
+      await services.memory.refreshMeetings();
+      // The last seven days also get the usual steps: summary, title and
+      // commitments, one meeting at a time.
+      var processed = 0;
+      final recent = [...result.recent]
+        ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
+      for (final m in recent) {
+        if (mounted) {
+          setState(
+            () => _importStatus =
+                'Summarizing ${processed + 1} of ${recent.length}…',
+          );
+        }
+        await services.autopilot.rerun(
+          meetingId: m.id,
+          title: m.title,
+          startedAt: m.startedAt,
+          template: services.settings.template,
+        );
+        processed++;
+      }
+      await services.memory.refreshMeetings();
+      await services.board.load();
       if (mounted) {
         setState(() {
           _importStatus = result.imported + result.skipped + result.failed == 0
               ? 'No Vaani meetings found in that folder.'
-              : '${result.imported} imported, ${result.skipped} already here'
+              : '${result.imported} imported, ${result.skipped} already here, '
+                    '${result.audioAdded} with audio, $processed summarized'
                     '${result.failed > 0 ? ', ${result.failed} could not be read' : ''}.';
         });
       }
@@ -1024,7 +1049,7 @@ class _MeetingTogglesState extends State<_MeetingToggles> {
               decoration: _card,
               child: _optionRow(
                 'Import from Vaani',
-                _importStatus ?? 'Choose the Meetings folder. Transcripts, summaries and notes are copied; audio is not',
+                _importStatus ?? 'Choose the Meetings folder. Everything is copied; the last 7 days also get audio, a new summary and commitments',
                 _importing
                     ? const SizedBox(
                         width: 20,
