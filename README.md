@@ -13,7 +13,7 @@
   <img alt="Platform" src="https://img.shields.io/badge/macOS-Apple%20silicon-1F5F64">
   <img alt="Built with" src="https://img.shields.io/badge/Flutter%20%2B%20Swift-0B5CF0">
   <img alt="Privacy" src="https://img.shields.io/badge/audio%20stays%20on%20your%20Mac-12D9C0">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.0-1F5F64">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.1-1F5F64">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey">
 </p>
 
@@ -31,7 +31,7 @@ It listens from your Mac, transcribes on the device, writes the notes, and then 
 
 ## At a glance
 
-| | |
+| Capability | What you get |
 |---|---|
 | **Record without a bot** | Captures the call from system audio. Zoom, Teams, Slack huddles, Meet in a browser tab, FaceTime, Webex, Discord. Nobody sees a "recorder joined" banner. |
 | **Transcribe on the device** | Speech recognition runs locally in a sandboxed worker with no network access, using models built for the Apple Neural Engine. |
@@ -141,7 +141,7 @@ No accounts. No analytics. No telemetry. No bot in the call. Recording is off un
 
 ## Status
 
-Version 2.0, tested on one Apple-silicon Mac with debug builds. Working today: dictation with a queue and history, meeting transcripts, Copilot and local summaries, the commitments inbox, call rules, the floating bar, vocabulary suggestions and Prepare. Not yet verified on real multi-person calls: live transcription, speaker separation, Always and Never rules, and the full automatic flow end to end. Release signing and notarization are untested. See `CHANGELOG.md`.
+Version 2.1, tested on one Apple-silicon Mac with debug builds. Working today: dictation with a queue and history, meeting transcripts, Copilot and local summaries, the commitments inbox, call rules, the floating bar, vocabulary suggestions and Prepare. Not yet verified on real multi-person calls: live transcription, speaker separation, Always and Never rules, and the full automatic flow end to end. Release signing and notarization are untested. See `CHANGELOG.md`.
 
 ## Roadmap
 

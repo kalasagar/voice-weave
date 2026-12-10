@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 ### Changed
 - Memory pressure now stops work only at Critical. The WhisperKit 30-second cap and the fixed model allowlist are removed.
