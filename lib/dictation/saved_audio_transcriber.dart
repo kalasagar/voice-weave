@@ -48,11 +48,6 @@ class SavedAudioTranscriber {
   SavedAudioTranscriber(this._store);
 
   static const _channel = MethodChannel('voiceweave/dictation');
-  static const _models = {
-    'parakeet-ultra',
-    'whisperkit-vaani',
-    'speaker-diarizer',
-  };
   final EncryptedMeetingStore _store;
   bool _busy = false;
   bool _nativeRequested = false;
@@ -85,16 +80,13 @@ class SavedAudioTranscriber {
         );
       }
       _checkCancelled();
-      if (!_models.contains(modelId)) {
-        throw const StorageFailure('Choose a supported transcription model.');
-      }
       final modelAvailable = await _channel.invokeMethod<bool>(
         'modelProcessingAvailable',
         modelId,
       );
       if (modelAvailable != true) {
         throw const StorageFailure(
-          'The selected model is not yet verified for private audio. Choose another model or wait.',
+          'The selected model is not available. Check that its files are installed.',
         );
       }
       _checkCancelled();

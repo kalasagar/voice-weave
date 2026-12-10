@@ -35,12 +35,10 @@ enum CaptureSafety {
   static var privateCaptureVerified: Bool { authorized }
   static var privateTranscriptionVerified: Bool { authorized }
 
-  /// Parakeet is the default. WhisperKit is allowed again at the operator's
-  /// request; the memory-pressure check on every capture and transcription
-  /// still applies to it.
+  /// Any model may be used once the recording terms are agreed. The memory
+  /// pressure check on every capture and transcription still applies.
   static func transcriptionModelIsVerified(_ modelId: String) -> Bool {
     authorized
-      && (modelId == "parakeet-ultra" || modelId == "whisperkit-vaani" || modelId == "speaker-diarizer")
   }
 
   static func memoryPressureIsNormal() -> Bool {

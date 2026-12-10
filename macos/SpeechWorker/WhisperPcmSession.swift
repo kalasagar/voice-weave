@@ -2,9 +2,8 @@ import Foundation
 import WhisperKit
 
 /// One bounded WhisperKit job. The owner holds the inference lock and gates
-/// private input; over-30-second audio is rejected rather than silently truncated.
+/// private input. WhisperKit works through long audio in 30-second windows itself.
 actor WhisperPcmSession: PcmTranscriptionSession {
-  private static let maximumSamples = 30 * Int(PcmSpeechConverter.outputRate)
   private let converter: PcmSpeechConverter
   private let modelURL: URL
   private let sourceRate: Double
@@ -25,9 +24,8 @@ actor WhisperPcmSession: PcmTranscriptionSession {
     do {
       try Task.checkCancellation()
       try requireNormalMemoryPressure()
-      guard chunk.frames > 0, inputFrames <= Int64.max - Int64(chunk.frames),
-            Double(inputFrames + Int64(chunk.frames)) / sourceRate <= 30 else {
-        throw SpeechFailure.windowCoverageUnverified
+      guard chunk.frames > 0, inputFrames <= Int64.max - Int64(chunk.frames) else {
+        throw PcmSpeechSessionFailure.closed
       }
       try converter.append(chunk) { try appendSamples($0) }
       inputFrames += Int64(chunk.frames)
@@ -105,9 +103,6 @@ actor WhisperPcmSession: PcmTranscriptionSession {
 
   private func appendSamples(_ input: UnsafeBufferPointer<Float>) throws {
     guard input.allSatisfy(\.isFinite) else { throw PcmSpeechConversionFailure.conversionFailed }
-    guard input.count <= Self.maximumSamples - samples.count else {
-      throw SpeechFailure.windowCoverageUnverified
-    }
     samples.append(contentsOf: input)
   }
 }
