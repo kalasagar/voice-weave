@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreML
 import FluidAudio
 import Foundation
 
@@ -51,7 +52,10 @@ actor ParakeetPcmSession: PcmTranscriptionSession {
     AppLogger.mirrorsToConsole = false
     let manager = SlidingWindowAsrManager(config: config)
     do {
-      let models = try AsrModels.loadLocal(from: modelURL, version: .ultra)
+      let models = try AsrModels.loadLocal(
+        from: modelURL, version: .ultra,
+        configuration: MLModelConfigurationUtils.defaultConfiguration(computeUnits: .cpuAndNeuralEngine),
+        encoderComputeUnits: .cpuAndNeuralEngine)
       try Task.checkCancellation()
       try requireNormalMemoryPressure()
       try await manager.loadModels(models)

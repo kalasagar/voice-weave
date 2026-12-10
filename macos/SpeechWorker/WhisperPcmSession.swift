@@ -58,7 +58,10 @@ actor WhisperPcmSession: PcmTranscriptionSession {
         throw SpeechFailure.modelUnavailable
       }
       let config = WhisperKitConfig(
-        modelFolder: model.path, tokenizerFolder: tokenizer, verbose: false,
+        modelFolder: model.path, tokenizerFolder: tokenizer,
+        computeOptions: ModelComputeOptions(
+          melCompute: .cpuAndGPU, audioEncoderCompute: .cpuAndNeuralEngine,
+          textDecoderCompute: .cpuAndNeuralEngine), verbose: false,
         prewarm: false, load: false, download: false
       )
       let loaded = try await WhisperKit(config)

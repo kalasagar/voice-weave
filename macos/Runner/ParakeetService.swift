@@ -1,4 +1,5 @@
 import Darwin
+import CoreML
 import FluidAudio
 import Foundation
 
@@ -54,7 +55,10 @@ actor ParakeetService {
     // FluidAudio's default debug logger can contain recognized text.
     AppLogger.minimumLevel = .fault
     AppLogger.mirrorsToConsole = false
-    let models = try AsrModels.loadLocal(from: modelURL, version: .ultra)
+    let models = try AsrModels.loadLocal(
+        from: modelURL, version: .ultra,
+        configuration: MLModelConfigurationUtils.defaultConfiguration(computeUnits: .cpuAndNeuralEngine),
+        encoderComputeUnits: .cpuAndNeuralEngine)
     let manager = AsrManager(config: ASRConfig(parallelChunkConcurrency: 1), models: models)
     do {
       try Task.checkCancellation()
