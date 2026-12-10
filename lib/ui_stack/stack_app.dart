@@ -560,7 +560,6 @@ class _StackAppState extends State<StackApp> {
           services: s,
           onOpenSource: _openSource,
           onReview: () => setState(() => _page = 'inbox'),
-          onShowStage: _showStage,
         );
       case 'mine':
         return _listPage(Stage.mine);

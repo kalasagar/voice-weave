@@ -12,3 +12,6 @@ final debugOpenSuggestion = ValueNotifier<int>(-1);
 
 /// Review harness: 'deldlg', 'review', 'bulkdlg', 'dictdlg'. Debug builds only.
 final debugUiAction = ValueNotifier<String>('');
+
+/// Debug harness: 0 shows Mine, 1 shows Follow up on the Focus page.
+final debugFocusTab = ValueNotifier<int>(0);
