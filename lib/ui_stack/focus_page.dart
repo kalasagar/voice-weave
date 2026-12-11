@@ -5,6 +5,7 @@ import '../core_app/app_services.dart';
 import '../core_app/commitments_board.dart';
 import '../core_app/debug_hooks.dart';
 import '../core_app/toaster.dart';
+import '../features/commitments/copilot_session_launcher.dart';
 import '../features/commitments/focus_pins.dart';
 import '../features/commitments/nudge_drafter.dart';
 import '../features/intelligence/local_model_client.dart';
@@ -12,8 +13,11 @@ import '../ui_kit/ds.dart';
 import 'inbox_page.dart';
 
 /// Home: one switch between the two jobs. Mine is what you owe (do it);
-/// Follow up is what others owe you (chase it). There are no due dates:
-/// age is how long ago it was promised, and priority is your own Today pick.
+/// Follow up is what others owe you (chase it). Commitments are grouped by
+/// meeting (or by person), any number can be ticked, and the Copilot panel on
+/// the right says exactly what a session will receive. There are no due
+/// dates: age is how long ago it was promised, and priority is your own
+/// "today" pick, which has no limit.
 class FocusPage extends StatefulWidget {
   const FocusPage({
     super.key,
@@ -32,8 +36,12 @@ class FocusPage extends StatefulWidget {
 
 class _FocusPageState extends State<FocusPage> {
   bool _mine = true;
-  String? _selected;
+  bool _summaries = true;
+  bool _transcripts = true;
+  bool _notes = false;
+  final _prompt = TextEditingController(text: defaultCopilotPrompt);
   final _drafts = <String, _Draft>{};
+  final _quotes = <String, Future<String>>{};
   final _nudger = NudgeDrafter();
 
   AppServices get s => widget.services;
@@ -45,11 +53,19 @@ class _FocusPageState extends State<FocusPage> {
     debugFocusTab.addListener(_fromHarness);
   }
 
-  void _fromHarness() => setState(() => _mine = debugFocusTab.value == 0);
+  void _fromHarness() => _switchTab(debugFocusTab.value == 0);
+
+  /// Ticks belong to one tab, so they clear when you switch.
+  void _switchTab(bool mine) {
+    if (mine == _mine) return;
+    s.board.clearSelected();
+    setState(() => _mine = mine);
+  }
 
   @override
   void dispose() {
     debugFocusTab.removeListener(_fromHarness);
+    _prompt.dispose();
     super.dispose();
   }
 
@@ -75,6 +91,16 @@ class _FocusPageState extends State<FocusPage> {
         : muted;
   }
 
+  Future<String> _quoteOf(String itemId) =>
+      _quotes.putIfAbsent(itemId, () async {
+        try {
+          final page = await s.store.listFollowUpItemSources(itemId, limit: 1);
+          return page.sources.firstOrNull?.source.reference?.quote ?? '';
+        } catch (_) {
+          return '';
+        }
+      });
+
   @override
   Widget build(BuildContext context) {
     final board = s.board;
@@ -89,15 +115,21 @@ class _FocusPageState extends State<FocusPage> {
           for (final i in board.items)
             if (i.stage == Stage.followUp) i,
         ]..sort((a, b) => a.item.createdAt.compareTo(b.item.createdAt));
+        final tabItems = _mine ? mine : waiting;
+        // Ticks that belong to the other tab or to finished items drop away.
+        final live = {for (final i in board.items) i.item.id};
+        board.selected.removeWhere((id) => !live.contains(id));
         return Padding(
           padding: const EdgeInsets.fromLTRB(26, 18, 26, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _header(mine.length, waiting.length, waiting),
+              _header(board, mine.length, waiting.length, tabItems),
               const SizedBox(height: 14),
               Expanded(
-                child: _mine ? _mineBody(board, mine) : _followBody(waiting),
+                child: tabItems.isEmpty
+                    ? (_mine ? _mineEmpty(board) : _followEmpty())
+                    : _body(board, tabItems),
               ),
             ],
           ),
@@ -108,7 +140,12 @@ class _FocusPageState extends State<FocusPage> {
 
   // ----- header -----
 
-  Widget _header(int mine, int follow, List<BoardItem> waiting) {
+  Widget _header(
+    CommitmentsBoard board,
+    int mine,
+    int follow,
+    List<BoardItem> tabItems,
+  ) {
     Widget tab(String label, int n, bool on, VoidCallback tap) => InkWell(
       borderRadius: BorderRadius.circular(8),
       onTap: tap,
@@ -136,7 +173,11 @@ class _FocusPageState extends State<FocusPage> {
         ),
       ),
     );
-    final longest = waiting.isEmpty ? 0 : _days(waiting.first.item.createdAt);
+    final ids = [for (final i in tabItems) i.item.id];
+    final allOn = ids.isNotEmpty && ids.every(board.selected.contains);
+    final planned = tabItems
+        .where((i) => FocusPins.instance.isPinned(i.item.id))
+        .length;
     return Row(
       children: [
         const Text(
@@ -152,134 +193,63 @@ class _FocusPageState extends State<FocusPage> {
           ),
           child: Row(
             children: [
-              tab('Mine', mine, _mine, () => setState(() => _mine = true)),
-              tab(
-                'Follow up',
-                follow,
-                !_mine,
-                () => setState(() => _mine = false),
-              ),
+              tab('Mine', mine, _mine, () => _switchTab(true)),
+              tab('Follow up', follow, !_mine, () => _switchTab(false)),
             ],
           ),
         ),
         const Spacer(),
-        Text(
-          _mine
-              ? 'You pick what matters today. Nothing is scheduled for you.'
-              : (longest > 0
-                    ? 'Longest wait: $longest day${longest == 1 ? '' : 's'}'
-                    : ''),
-          style: const TextStyle(fontSize: 12.5, color: muted),
-        ),
+        if (_mine && planned > 0) ...[
+          Pill('$planned planned for today', color: accent, fill: soft),
+          const SizedBox(width: 10),
+        ],
+        if (ids.isNotEmpty)
+          OutlinedButton(
+            onPressed: () => board.setSelected(ids, !allOn),
+            child: Text(allOn ? 'Clear all' : 'Select all ${ids.length}'),
+          ),
       ],
     );
   }
 
-  // ----- mine -----
+  // ----- layout -----
 
-  Widget _mineBody(CommitmentsBoard board, List<BoardItem> mine) {
-    if (mine.isEmpty) return _mineEmpty(board);
-    final pins = FocusPins.instance;
-    final today = [
-      for (final i in mine)
-        if (pins.isPinned(i.item.id)) i,
-    ];
-    final rest = [
-      for (final i in mine)
-        if (!pins.isPinned(i.item.id)) i,
-    ];
-    final picked =
-        mine.where((i) => i.item.id == _selected).firstOrNull ??
-        (today.isNotEmpty ? today.first : mine.first);
-    final rows = <Widget>[
-      _reviewBanner(board),
-      _sectionLabel(
-        'Today',
-        '${today.length} of ${FocusPins.maxPinned} picked',
-      ),
-      for (final i in today) _mineRow(i, picked, true),
-      if (today.length < FocusPins.maxPinned)
-        Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFBFC8CE)),
-          ),
-          child: const Row(
-            children: [
-              Icon(Icons.wb_sunny_outlined, size: 18, color: muted),
-              SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Tap the sun on any commitment to plan it for today.',
-                  style: TextStyle(fontSize: 13, color: muted),
-                ),
-              ),
-            ],
-          ),
-        ),
-      if (rest.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        _sectionLabel('Everything else', 'longest promised first'),
-        for (final i in rest) _mineRow(i, picked, false),
-      ],
-    ];
+  Widget _body(CommitmentsBoard board, List<BoardItem> tabItems) {
+    final groups = _mine
+        ? _mineGroups(board, tabItems)
+        : _personGroups(board, tabItems);
     return LayoutBuilder(
       builder: (context, c) {
-        if (c.maxWidth < 900) {
-          return ListView(
-            padding: const EdgeInsets.only(bottom: 24),
+        final panel = _panel(board, tabItems);
+        if (c.maxWidth >= 1050) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ...rows,
-              const SizedBox(height: 12),
-              _detail(board, picked),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  children: [if (_mine) _reviewBanner(board), ...groups],
+                ),
+              ),
+              const SizedBox(width: 18),
+              SizedBox(width: 400, child: SingleChildScrollView(child: panel)),
             ],
           );
         }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 440,
-              child: ListView(
-                padding: const EdgeInsets.only(bottom: 24),
-                children: rows,
-              ),
-            ),
-            const SizedBox(width: 18),
-            Expanded(child: _detail(board, picked, fill: true)),
-          ],
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [if (_mine) _reviewBanner(board), ...groups, panel],
         );
       },
     );
   }
 
-  Widget _sectionLabel(String t, String hint) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Row(
-      children: [
-        Text(
-          t.toUpperCase(),
-          style: const TextStyle(
-            fontSize: 12,
-            letterSpacing: .7,
-            color: muted,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const Spacer(),
-        Text(hint, style: const TextStyle(fontSize: 12, color: muted)),
-      ],
-    ),
-  );
-
   Widget _reviewBanner(CommitmentsBoard board) {
     final n = board.count(Stage.review);
     if (n == 0) return const SizedBox.shrink();
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
       decoration: BoxDecoration(
         color: soft,
         borderRadius: BorderRadius.circular(12),
@@ -303,52 +273,159 @@ class _FocusPageState extends State<FocusPage> {
     );
   }
 
-  Widget _mineRow(BoardItem e, BoardItem picked, bool pinned) {
-    final on = e.item.id == picked.item.id;
+  // ----- groups -----
+
+  BoxDecoration get _card => BoxDecoration(
+    color: Colors.white,
+    borderRadius: BorderRadius.circular(14),
+    border: Border.all(color: line),
+  );
+
+  Widget _check(CommitmentsBoard board, List<String> ids) {
+    final n = ids.where(board.selected.contains).length;
+    return Checkbox(
+      visualDensity: VisualDensity.compact,
+      tristate: true,
+      value: n == 0 ? false : (n == ids.length ? true : null),
+      onChanged: (_) => board.setSelected(ids, n != ids.length),
+    );
+  }
+
+  Widget _groupCard({
+    required CommitmentsBoard board,
+    required List<BoardItem> items,
+    required Widget title,
+    required String sub,
+    required Widget Function(BoardItem) row,
+    Widget? trailing,
+  }) {
+    final ids = [for (final i in items) i.item.id];
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: on ? accent : line, width: on ? 1.6 : 1),
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: _card,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Container(
+            color: const Color(0xFFFAFBFC),
+            padding: const EdgeInsets.fromLTRB(10, 4, 14, 4),
+            child: Row(
+              children: [
+                _check(board, ids),
+                const SizedBox(width: 4),
+                title,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    sub,
+                    style: const TextStyle(fontSize: 12.5, color: muted),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                ?trailing,
+              ],
+            ),
+          ),
+          for (final i in items)
+            Container(
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: line)),
+              ),
+              child: row(i),
+            ),
+        ],
       ),
+    );
+  }
+
+  Widget _gTitle(String t) => Text(
+    t,
+    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+  );
+
+  List<Widget> _mineGroups(CommitmentsBoard board, List<BoardItem> items) {
+    final pins = FocusPins.instance;
+    final today = [
+      for (final i in items)
+        if (pins.isPinned(i.item.id)) i,
+    ];
+    final byMeeting = <String, List<BoardItem>>{};
+    for (final i in items) {
+      if (pins.isPinned(i.item.id)) continue;
+      byMeeting.putIfAbsent(i.meeting.id, () => []).add(i);
+    }
+    return [
+      if (today.isNotEmpty)
+        _groupCard(
+          board: board,
+          items: today,
+          title: _gTitle('Planned for today'),
+          sub: '${today.length} commitment${today.length == 1 ? '' : 's'}',
+          row: (i) => _mineRow(board, i, true),
+        ),
+      for (final list in byMeeting.values)
+        _groupCard(
+          board: board,
+          items: list,
+          title: _gTitle(meetingTitle(list.first.meeting.title)),
+          sub: '${whenLabel(list.first.meeting.startedAt)} · ${list.length}',
+          row: (i) => _mineRow(board, i, false),
+          trailing: TextButton.icon(
+            icon: const Icon(Icons.play_arrow, size: 15),
+            label: Text(
+              list.length == 1
+                  ? 'Work on it with Copilot'
+                  : 'Work on all ${list.length} with Copilot',
+            ),
+            onPressed: () async {
+              board.clearSelected();
+              board.setSelected([for (final i in list) i.item.id], true);
+              await _start(board);
+            },
+          ),
+        ),
+    ];
+  }
+
+  Widget _mineRow(CommitmentsBoard board, BoardItem e, bool pinned) {
+    final picked = board.selected.contains(e.item.id);
+    return Container(
+      color: picked ? const Color(0x0F1F5F64) : null,
+      padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
       child: Row(
         children: [
+          Checkbox(
+            visualDensity: VisualDensity.compact,
+            value: picked,
+            onChanged: (_) => board.toggle(e.item.id),
+          ),
           Expanded(
             child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => setState(() => _selected = e.item.id),
+              onTap: () => widget.onOpenSource(e),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 11, 4, 11),
+                padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     railText(e.item.text, keepVerb: true, size: 14),
-                    const SizedBox(height: 3),
-                    Text.rich(
-                      TextSpan(
-                        style: const TextStyle(fontSize: 12, color: muted),
-                        children: [
-                          TextSpan(text: '${meetingTitle(e.meeting.title)} · '),
-                          TextSpan(
-                            text: _age(e.item.createdAt),
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: _ageColor(e.item.createdAt),
-                            ),
-                          ),
-                        ],
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    _quoteLine(e.item.id),
                   ],
                 ),
               ),
             ),
           ),
+          Text(
+            _age(e.item.createdAt).replaceFirst('promised ', ''),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: _ageColor(e.item.createdAt),
+            ),
+          ),
           Tooltip(
-            message: pinned ? 'Remove from today' : 'Do this today',
+            message: pinned ? 'Remove from today' : 'Plan for today',
             child: IconButton(
+              visualDensity: VisualDensity.compact,
               icon: Icon(
                 Icons.wb_sunny_outlined,
                 size: 18,
@@ -357,203 +434,40 @@ class _FocusPageState extends State<FocusPage> {
               style: pinned
                   ? IconButton.styleFrom(backgroundColor: soft)
                   : null,
-              onPressed: () {
-                if (!FocusPins.instance.toggle(e.item.id)) {
-                  Toaster.instance.show(
-                    'Today is full. Remove one first to pick another.',
-                  );
-                }
-              },
+              onPressed: () => FocusPins.instance.toggle(e.item.id),
             ),
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.check, size: 15),
+            label: const Text('Done'),
+            onPressed: () {
+              FocusPins.instance.drop(e.item.id);
+              board.setStatusUndoable([e.item], 'done', 'Marked as done');
+            },
           ),
         ],
       ),
     );
   }
 
-  Widget _detail(CommitmentsBoard board, BoardItem e, {bool fill = false}) {
-    final body = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.schedule, size: 15, color: _ageColor(e.item.createdAt)),
-            const SizedBox(width: 5),
-            Text(
-              _cap(_age(e.item.createdAt)),
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 12.5,
-                color: _ageColor(e.item.createdAt),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                '${meetingTitle(e.meeting.title)} · ${whenLabel(e.meeting.startedAt)}',
-                style: const TextStyle(fontSize: 12.5, color: muted),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Text(
-          e.item.text,
-          style: const TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w700,
-            height: 1.3,
-          ),
-        ),
-        const SizedBox(height: 14),
-        _quote(e),
-        if (fill) const Spacer() else const SizedBox(height: 18),
-        Row(
-          children: [
-            FilledButton.icon(
-              icon: const Icon(Icons.play_arrow, size: 18),
-              label: const Text('Start with Copilot'),
-              onPressed: () async {
-                board.selected
-                  ..clear()
-                  ..add(e.item.id);
-                final problem = await board.workWithCopilot();
-                if (problem != null) Toaster.instance.show(problem);
-              },
-            ),
-            const SizedBox(width: 10),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.check, size: 18),
-              label: const Text('Done'),
-              onPressed: () {
-                FocusPins.instance.drop(e.item.id);
-                board.setStatusUndoable([e.item], 'done', 'Marked as done');
-              },
-            ),
-            const Spacer(),
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: muted),
-              onPressed: () {
-                FocusPins.instance.drop(e.item.id);
-                board.setStatusUndoable([e.item], 'dropped', 'Removed');
-              },
-              child: const Text('Not mine'),
-            ),
-          ],
-        ),
-      ],
-    );
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(28, 22, 28, 22),
-      margin: EdgeInsets.only(bottom: fill ? 24 : 0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: line),
-      ),
-      child: body,
-    );
-  }
-
-  Widget _quote(BoardItem e) => FutureBuilder<String>(
-    key: ValueKey(e.item.id),
-    future: _quoteOf(e.item.id),
+  Widget _quoteLine(String id) => FutureBuilder<String>(
+    future: _quoteOf(id),
     builder: (_, snap) => (snap.data ?? '').isEmpty
         ? const SizedBox.shrink()
-        : Container(
-            padding: const EdgeInsets.fromLTRB(16, 6, 0, 6),
-            decoration: const BoxDecoration(
-              border: Border(left: BorderSide(color: accent, width: 3)),
-            ),
+        : Padding(
+            padding: const EdgeInsets.only(top: 1),
             child: Text(
               '“${snap.data}”',
-              style: const TextStyle(fontSize: 16, height: 1.5),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontStyle: FontStyle.italic,
+                color: muted,
+              ),
             ),
           ),
   );
-
-  Future<String> _quoteOf(String itemId) async {
-    try {
-      final page = await s.store.listFollowUpItemSources(itemId, limit: 1);
-      return page.sources.firstOrNull?.source.reference?.quote ?? '';
-    } catch (_) {
-      return '';
-    }
-  }
-
-  Widget _mineEmpty(CommitmentsBoard board) {
-    final review = board.count(Stage.review);
-    final (icon, title, text, action) = review > 0
-        ? (
-            Icons.inbox_outlined,
-            'Nothing planned yet',
-            'You have new commitments from your calls waiting for a decision.',
-            true,
-          )
-        : board.items.isEmpty
-        ? (
-            Icons.mic_none,
-            'No commitments yet',
-            'They appear after your first recorded call. Voice Weave finds them for you.',
-            false,
-          )
-        : (
-            Icons.check,
-            'All done',
-            'Everything you promised is finished. New commitments appear here after your next call.',
-            false,
-          );
-    return _centered(
-      icon,
-      title,
-      text,
-      action
-          ? FilledButton.icon(
-              icon: const Icon(Icons.inbox_outlined, size: 18),
-              label: Text('Open Inbox ($review new)'),
-              onPressed: widget.onReview,
-            )
-          : null,
-    );
-  }
-
-  Widget _centered(IconData icon, String title, String text, Widget? button) =>
-      Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: soft,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(icon, color: accent, size: 28),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                text,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: muted, height: 1.5),
-              ),
-              if (button != null) ...[const SizedBox(height: 16), button],
-            ],
-          ),
-        ),
-      );
 
   // ----- follow up -----
 
@@ -568,152 +482,80 @@ class _FocusPageState extends State<FocusPage> {
     final m = RegExp(
       r'^[A-Z][\w.\-]*(?: [A-Z][\w.\-]*)? (?:will|to|should) (.*)$',
     ).firstMatch(e.item.text);
-    final t = m?.group(1) ?? e.item.text;
-    return t[0].toUpperCase() + t.substring(1);
+    return _cap(m?.group(1) ?? e.item.text);
   }
 
-  Widget _followBody(List<BoardItem> waiting) {
-    if (waiting.isEmpty) {
-      return _centered(
-        Icons.people_outline,
-        'Nobody owes you anything',
-        'Mark a commitment as Follow up in the Inbox and it is tracked here.',
-        null,
-      );
+  List<Widget> _personGroups(CommitmentsBoard board, List<BoardItem> items) {
+    final by = <String, List<BoardItem>>{};
+    for (final e in items) {
+      by.putIfAbsent(_person(e), () => []).add(e);
     }
-    final byPerson = <String, List<BoardItem>>{};
-    for (final e in waiting) {
-      byPerson.putIfAbsent(_person(e), () => []).add(e);
-    }
-    return LayoutBuilder(
-      builder: (context, c) {
-        final groups = ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            _sectionLabel('Longest wait first', ''),
-            for (final entry in byPerson.entries)
-              _personCard(entry.key, entry.value),
-          ],
-        );
-        if (c.maxWidth < 980) return groups;
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: groups),
-            const SizedBox(width: 18),
-            SizedBox(
-              width: 280,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: _howItWorks(),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _howItWorks() => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: line),
-    ),
-    child: const Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('How this works', style: TextStyle(fontWeight: FontWeight.w700)),
-        SizedBox(height: 10),
-        Text(
-          'Age is how long ago it was promised. No due dates to set.\n\n'
-          'Nudge writes the message with Copilot. You copy it and send it yourself.\n\n'
-          'Got it marks it done. The cross drops it.',
-          style: TextStyle(color: muted, height: 1.55, fontSize: 13),
-        ),
-      ],
-    ),
-  );
-
-  Widget _personCard(String name, List<BoardItem> items) => Container(
-    margin: const EdgeInsets.only(bottom: 12),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: line),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
+    return [
+      for (final entry in by.entries)
+        _groupCard(
+          board: board,
+          items: entry.value,
+          title: Row(
             children: [
               CircleAvatar(
-                radius: 17,
+                radius: 13,
                 backgroundColor: soft,
                 child: Text(
-                  name[0],
+                  entry.key[0],
                   style: const TextStyle(
                     color: accent,
                     fontWeight: FontWeight.w700,
+                    fontSize: 12,
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Text(
-                name,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'owes you ${items.length}',
-                style: const TextStyle(fontSize: 12.5, color: muted),
-              ),
+              const SizedBox(width: 8),
+              _gTitle(entry.key),
             ],
           ),
+          sub: 'owes you ${entry.value.length}',
+          row: (e) => _followRow(board, entry.key, e),
         ),
-        for (final e in items) _followRow(name, e),
-      ],
-    ),
-  );
+    ];
+  }
 
-  Widget _followRow(String name, BoardItem e) {
+  Widget _followRow(CommitmentsBoard board, String name, BoardItem e) {
     final draft = _drafts[e.item.id];
-    final board = s.board;
+    final picked = board.selected.contains(e.item.id);
     return Container(
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: line)),
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+      color: picked ? const Color(0x0F1F5F64) : null,
+      padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              Checkbox(
+                visualDensity: VisualDensity.compact,
+                value: picked,
+                onChanged: (_) => board.toggle(e.item.id),
+              ),
               Expanded(
                 child: InkWell(
                   onTap: () => widget.onOpenSource(e),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _task(e),
-                        style: const TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _task(e),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        meetingTitle(e.meeting.title),
-                        style: const TextStyle(fontSize: 12, color: muted),
-                      ),
-                    ],
+                        Text(
+                          meetingTitle(e.meeting.title),
+                          style: const TextStyle(fontSize: 12, color: muted),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -731,9 +573,9 @@ class _FocusPageState extends State<FocusPage> {
                   color: _ageColor(e.item.createdAt),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               (draft == null ? FilledButton.icon : OutlinedButton.icon)(
-                icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                icon: const Icon(Icons.chat_bubble_outline, size: 15),
                 label: const Text('Nudge'),
                 onPressed: () => draft == null
                     ? _startNudge(name, e)
@@ -741,7 +583,7 @@ class _FocusPageState extends State<FocusPage> {
               ),
               const SizedBox(width: 6),
               OutlinedButton.icon(
-                icon: const Icon(Icons.check, size: 16),
+                icon: const Icon(Icons.check, size: 15),
                 label: const Text('Got it'),
                 onPressed: () =>
                     board.setStatusUndoable([e.item], 'done', 'Marked as done'),
@@ -762,7 +604,7 @@ class _FocusPageState extends State<FocusPage> {
 
   Widget _draftCard(String name, BoardItem e, _Draft d) => Container(
     width: double.infinity,
-    margin: const EdgeInsets.only(top: 12, right: 6),
+    margin: const EdgeInsets.fromLTRB(36, 8, 6, 6),
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
       color: const Color(0xFFF4F8FA),
@@ -772,30 +614,21 @@ class _FocusPageState extends State<FocusPage> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
-          children: [
-            Icon(Icons.chat_bubble_outline, size: 14, color: muted),
-            SizedBox(width: 8),
-            Text(
-              'DRAFT FROM COPILOT',
-              style: TextStyle(
-                fontSize: 11,
-                letterSpacing: .7,
-                color: muted,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+        const Text(
+          'DRAFT FROM COPILOT',
+          style: TextStyle(
+            fontSize: 11,
+            letterSpacing: .7,
+            color: muted,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         const SizedBox(height: 8),
         if (d.busy)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 6),
-            child: SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+          const SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
           )
         else
           SelectableText(
@@ -861,6 +694,272 @@ class _FocusPageState extends State<FocusPage> {
     d.busy = false;
     if (mounted) setState(() {});
   }
+
+  // ----- Copilot panel -----
+
+  Future<void> _start(CommitmentsBoard board) async {
+    final problem = await board.workWithCopilot(
+      context: CopilotContext(
+        summaries: _summaries,
+        transcripts: _transcripts,
+        notes: _notes,
+        prompt: _prompt.text,
+      ),
+    );
+    if (problem != null) Toaster.instance.show(problem);
+  }
+
+  Widget _panel(CommitmentsBoard board, List<BoardItem> tabItems) {
+    final chosen = [
+      for (final i in board.items)
+        if (board.selected.contains(i.item.id)) i,
+    ];
+    final meetings = {for (final i in chosen) i.meeting.id}.length;
+    Widget toggle(String label, String sub, bool v, void Function(bool) f) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              const Icon(Icons.description_outlined, size: 16, color: muted),
+              const SizedBox(width: 10),
+              Expanded(child: Text(label)),
+              if (sub.isNotEmpty)
+                Text(sub, style: const TextStyle(fontSize: 12, color: muted)),
+              Switch(value: v, onChanged: (x) => setState(() => f(x))),
+            ],
+          ),
+        );
+    Widget quick(String label, String text) => ActionChip(
+      label: Text(label, style: const TextStyle(fontSize: 12.5)),
+      onPressed: () => setState(() => _prompt.text = text),
+    );
+    final quicks = _mine
+        ? [
+            quick(
+              'Plan the order',
+              'Read the meeting files, then propose the order I should do these in and why.',
+            ),
+            quick(
+              'Draft the deliverable',
+              'Read the meeting files, then draft the first deliverable for the commitment that has waited longest.',
+            ),
+            quick(
+              'Write status updates',
+              'Read the meeting files, then write a short status update for each commitment that I can send.',
+            ),
+          ]
+        : [
+            quick(
+              'Plan the chase',
+              'Read the meeting files, then propose who I should chase first and how.',
+            ),
+            quick(
+              'Draft nudges',
+              'Read the meeting files, then draft a short, friendly nudge for each person.',
+            ),
+          ];
+    return Container(
+      decoration: _card,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 14, 12),
+            child: Row(
+              children: [
+                const Icon(Icons.terminal, size: 18),
+                const SizedBox(width: 10),
+                const Text(
+                  'Copilot',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const Spacer(),
+                if (chosen.isNotEmpty) ...[
+                  Pill('${chosen.length} selected', color: accent, fill: soft),
+                  TextButton(
+                    onPressed: board.clearSelected,
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: line),
+          if (chosen.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(18),
+              child: Text(
+                _mine
+                    ? 'Tick commitments to work on. Tick a meeting to take all of its commitments. Any number works.'
+                    : 'Tick what you want to chase. Tick a person to take everything they owe you.',
+                style: const TextStyle(color: muted, height: 1.55),
+              ),
+            )
+          else ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 12, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'CONTEXT IT WILL GET',
+                    style: TextStyle(
+                      fontSize: 11,
+                      letterSpacing: .7,
+                      color: muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.check, size: 16, color: muted),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '${chosen.length} commitment${chosen.length == 1 ? '' : 's'} with quotes',
+                          ),
+                        ),
+                        const Text(
+                          'always',
+                          style: TextStyle(fontSize: 12, color: muted),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                    ),
+                  ),
+                  toggle(
+                    'Meeting summaries',
+                    '$meetings',
+                    _summaries,
+                    (v) => _summaries = v,
+                  ),
+                  toggle(
+                    'Full transcripts',
+                    '$meetings',
+                    _transcripts,
+                    (v) => _transcripts = v,
+                  ),
+                  toggle('Your notes', '', _notes, (v) => _notes = v),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: line),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+              child: TextField(
+                controller: _prompt,
+                minLines: 3,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  labelText: 'First message',
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Wrap(spacing: 8, runSpacing: 4, children: quicks),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(18),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.play_arrow, size: 18),
+                  label: const Text('Start session'),
+                  onPressed: () => _start(board),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ----- empty states -----
+
+  Widget _mineEmpty(CommitmentsBoard board) {
+    final review = board.count(Stage.review);
+    final (icon, title, text, action) = review > 0
+        ? (
+            Icons.inbox_outlined,
+            'Nothing planned yet',
+            'You have new commitments from your calls waiting for a decision.',
+            true,
+          )
+        : board.items.isEmpty
+        ? (
+            Icons.mic_none,
+            'No commitments yet',
+            'They appear after your first recorded call. Voice Weave finds them for you.',
+            false,
+          )
+        : (
+            Icons.check,
+            'All done',
+            'Everything you promised is finished. New commitments appear here after your next call.',
+            false,
+          );
+    return _centered(
+      icon,
+      title,
+      text,
+      action
+          ? FilledButton.icon(
+              icon: const Icon(Icons.inbox_outlined, size: 18),
+              label: Text('Open Inbox ($review new)'),
+              onPressed: widget.onReview,
+            )
+          : null,
+    );
+  }
+
+  Widget _followEmpty() => _centered(
+    Icons.people_outline,
+    'Nobody owes you anything',
+    'Mark a commitment as Follow up in the Inbox and it is tracked here.',
+    null,
+  );
+
+  Widget _centered(IconData icon, String title, String text, Widget? button) =>
+      Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: soft,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(icon, color: accent, size: 28),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                text,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: muted, height: 1.5),
+              ),
+              if (button != null) ...[const SizedBox(height: 16), button],
+            ],
+          ),
+        ),
+      );
 }
 
 class _Draft {

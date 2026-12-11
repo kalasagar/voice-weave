@@ -288,7 +288,17 @@ class CommitmentsController extends ChangeNotifier {
   /// Opens a Copilot CLI session with the selected commitments as context.
   Future<String?> openCopilotSession() async {
     try {
-      await launcher.openCopilotSession(_store, selectedItems);
+      await launcher.openCopilotSession(_store, [
+        // This older list has no meeting at hand; the Focus page attaches
+        // the meeting files.
+        for (final item in selectedItems)
+          (
+            item: item,
+            meetingId: '',
+            meetingTitle: 'Meeting',
+            meetingStart: item.createdAt,
+          ),
+      ]);
       return null;
     } on CopilotLaunchFailure catch (e) {
       return e.message;

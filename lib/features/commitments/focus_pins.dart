@@ -11,7 +11,6 @@ class FocusPins extends ChangeNotifier {
   FocusPins._();
 
   static final instance = FocusPins._();
-  static const maxPinned = 3;
 
   final Set<String> ids = {};
   File? _file;
@@ -35,15 +34,11 @@ class FocusPins extends ChangeNotifier {
 
   bool isPinned(String id) => ids.contains(id);
 
-  /// Pins or unpins; returns false when the day is already full.
-  bool toggle(String id) {
-    if (!ids.remove(id)) {
-      if (ids.length >= maxPinned) return false;
-      ids.add(id);
-    }
+  /// Plans a commitment for today, or takes it off. There is no limit.
+  void toggle(String id) {
+    if (!ids.remove(id)) ids.add(id);
     notifyListeners();
     _save();
-    return true;
   }
 
   void drop(String id) {

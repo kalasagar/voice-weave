@@ -10,7 +10,7 @@ import '../core_app/debug_hooks.dart';
 import '../features/intelligence/ai_settings_card.dart';
 import '../features/intelligence/ai_settings.dart';
 import '../features/intelligence/usage_ledger.dart';
-import '../features/memory/vaani_importer.dart';
+import '../features/memory/vaani_import_flow.dart';
 import '../features/permissions/permissions_strip.dart';
 import '../features/meeting_detection/call_apps.dart';
 import 'ds.dart';
@@ -852,47 +852,18 @@ class _MeetingTogglesState extends State<_MeetingToggles> {
     });
     try {
       final services = widget.services;
-      final result = await VaaniImporter(services.store).importFrom(
-        Directory(path),
-        audioSince: DateTime.now().subtract(const Duration(days: 7)),
-        onProgress: (done, total) {
-          if (mounted) {
-            setState(() => _importStatus = 'Importing $done of $total…');
-          }
+      final line = await runVaaniImport(
+        store: services.store,
+        memory: services.memory,
+        board: services.board,
+        autopilot: services.autopilot,
+        settings: services.settings,
+        path: path,
+        onStatus: (t) {
+          if (mounted) setState(() => _importStatus = t);
         },
       );
-      await services.memory.refreshMeetings();
-      // The last seven days also get the usual steps: summary, title and
-      // commitments, one meeting at a time.
-      var processed = 0;
-      final recent = [...result.recent]
-        ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
-      for (final m in recent) {
-        if (mounted) {
-          setState(
-            () => _importStatus =
-                'Summarizing ${processed + 1} of ${recent.length}…',
-          );
-        }
-        await services.autopilot.rerun(
-          meetingId: m.id,
-          title: m.title,
-          startedAt: m.startedAt,
-          template: services.settings.template,
-        );
-        processed++;
-      }
-      await services.memory.refreshMeetings();
-      await services.board.load();
-      if (mounted) {
-        setState(() {
-          _importStatus = result.imported + result.skipped + result.failed == 0
-              ? 'No Vaani meetings found in that folder.'
-              : '${result.imported} imported, ${result.skipped} already here, '
-                    '${result.audioAdded} with audio, $processed summarized'
-                    '${result.failed > 0 ? ', ${result.failed} could not be read' : ''}.';
-        });
-      }
+      if (mounted) setState(() => _importStatus = line);
     } catch (_) {
       if (mounted)
         setState(() => _importStatus = 'Could not read that folder.');

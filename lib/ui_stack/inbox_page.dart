@@ -444,7 +444,7 @@ class CommitmentsRail extends StatelessWidget {
                     style: TextStyle(fontSize: 12.5, color: muted),
                   ),
                 ),
-              for (final e in items.take(6))
+              for (final e in items)
                 Container(
                   decoration: const BoxDecoration(
                     border: Border(top: BorderSide(color: line)),
@@ -484,11 +484,6 @@ class CommitmentsRail extends StatelessWidget {
                       ),
                     ],
                   ),
-                ),
-              if (items.length > 6)
-                TextButton(
-                  onPressed: () => onShowStage(stage),
-                  child: Text('See all ${items.length}'),
                 ),
               const SizedBox(height: 10),
             ],

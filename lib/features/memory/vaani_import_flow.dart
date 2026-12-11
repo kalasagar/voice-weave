@@ -1,0 +1,84 @@
+import 'dart:io';
+
+import '../../core_app/commitments_board.dart';
+import '../../storage/encrypted_meeting_store.dart';
+import '../automation/meeting_autopilot.dart';
+import '../intelligence/ai_settings.dart';
+import 'memory_controller.dart';
+import 'vaani_importer.dart';
+
+/// The Vaani import: copy the meetings from the last seven days with their
+/// audio, then give them a summary, title and commitments one
+/// at a time. Returns a one-line result; [onStatus] reports progress.
+Future<String> runVaaniImport({
+  required EncryptedMeetingStore store,
+  required MemoryController memory,
+  required CommitmentsBoard board,
+  required MeetingAutopilot autopilot,
+  required AiSettings settings,
+  required String path,
+  required void Function(String) onStatus,
+}) async {
+  final result = await VaaniImporter(store).importFrom(
+    Directory(path),
+    since: DateTime.now().subtract(const Duration(days: 7)),
+    onProgress: (done, total) => onStatus('Importing $done of $total…'),
+  );
+  await memory.refreshMeetings();
+  final recent = [...result.recent]
+    ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
+  var processed = 0;
+  for (final m in recent) {
+    onStatus('Summarizing ${processed + 1} of ${recent.length}…');
+    await autopilot.rerun(
+      meetingId: m.id,
+      title: m.title,
+      startedAt: m.startedAt,
+      template: settings.template,
+    );
+    processed++;
+  }
+  await memory.refreshMeetings();
+  await board.load();
+  if (result.imported + result.skipped + result.failed == 0) {
+    return 'No Vaani meetings found in that folder.';
+  }
+  return '${result.imported} imported, ${result.skipped} already here, '
+      '${result.audioAdded} with audio, $processed summarized'
+      '${result.failed > 0 ? ', ${result.failed} could not be read' : ''}.';
+}
+
+/// Removes meetings that started before [cutoff] from this app: transcript,
+/// audio, notes and their commitments. Returns how many were removed.
+Future<int> removeMeetingsOlderThan(
+  EncryptedMeetingStore store,
+  DateTime cutoff,
+) async {
+  final old = <String>[];
+  String? before;
+  while (true) {
+    final page = await store.listMeetings(limit: 25, beforeId: before);
+    for (final m in page.meetings) {
+      if (m.startedAt.isBefore(cutoff)) old.add(m.id);
+    }
+    before = page.nextBeforeId;
+    if (before == null) break;
+  }
+  var removed = 0;
+  for (final id in old) {
+    try {
+      final plan = await store.planMeetingDeletion(id);
+      await store.deleteMeeting(
+        id,
+        choices: {
+          for (final a in plan.affectedFollowUpItems.items)
+            a.item.id: FollowUpDeletionChoice.deleteItem,
+        },
+      );
+      removed++;
+    } catch (_) {
+      // One stubborn meeting should not stop the rest.
+    }
+  }
+  return removed;
+}

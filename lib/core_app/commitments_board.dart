@@ -168,18 +168,39 @@ class CommitmentsBoard extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ticks or unticks many commitments at once (a whole meeting or person).
+  void setSelected(Iterable<String> ids, bool on) {
+    on ? selected.addAll(ids) : selected.removeAll(ids);
+    notifyListeners();
+  }
+
+  void clearSelected() {
+    selected.clear();
+    notifyListeners();
+  }
+
   void setFilter(Stage stage) {
     filter = stage;
     notifyListeners();
   }
 
-  Future<String?> workWithCopilot() async {
-    final chosen = [
+  /// Opens a Copilot session for the selected commitments, with each
+  /// meeting's files attached. Returns a readable problem, or null.
+  Future<String?> workWithCopilot({
+    CopilotContext context = const CopilotContext(),
+  }) async {
+    final chosen = <CopilotTarget>[
       for (final i in items)
-        if (selected.contains(i.item.id)) i.item,
+        if (selected.contains(i.item.id))
+          (
+            item: i.item,
+            meetingId: i.meeting.id,
+            meetingTitle: i.meeting.title,
+            meetingStart: i.meeting.startedAt,
+          ),
     ];
     try {
-      await openCopilotSession(_store, chosen);
+      await openCopilotSession(_store, chosen, context: context);
       selected.clear();
       notifyListeners();
       return null;

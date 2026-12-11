@@ -37,6 +37,10 @@ import 'presentation/presentation_state.dart';
 import 'presentation/voiceweave_shell.dart';
 import 'core_app/app_services.dart';
 import 'core_app/commitments_board.dart';
+
+import 'package:path_provider/path_provider.dart';
+
+import 'features/memory/vaani_import_flow.dart';
 import 'features/memory/vaani_importer.dart';
 import 'core_app/debug_hooks.dart';
 import 'ui_stack/stack_app.dart';
@@ -783,6 +787,15 @@ class _MainAppState extends State<MainApp> {
                   await board.setStatus(open[k], k < 4 ? 'mine' : 'followup');
                 }
               }
+            case 'selectfocus':
+              // Debug only: ticks the first N accepted commitments.
+              _commitmentsBoard!.setSelected([
+                for (final i
+                    in _commitmentsBoard!.items
+                        .where((i) => i.item.status == 'mine')
+                        .take(int.parse(parts[1])))
+                  i.item.id,
+              ], true);
             case 'focustab':
               debugFocusTab.value = int.parse(parts[1]);
             case 'importvaani':
@@ -790,9 +803,7 @@ class _MainAppState extends State<MainApp> {
               {
                 final r = await VaaniImporter(_store!).importFrom(
                   Directory(parts[1]),
-                  audioSince: DateTime.now().subtract(
-                    const Duration(days: 365),
-                  ),
+                  since: DateTime.now().subtract(const Duration(days: 365)),
                 );
                 await _memory!.refreshMeetings();
                 var assets = 0;
@@ -1080,6 +1091,10 @@ class _MainAppState extends State<MainApp> {
           if (mounted) setState(() {});
         });
         unawaited(queue.load().then((_) => _recoverUnfinishedDictations()));
+        Future<void>.delayed(
+          const Duration(seconds: 10),
+          _importVaaniIfRequested,
+        );
         _finishedSub = _meetingCapture!.finishedMeetings.listen(
           (meetingId) => unawaited(_runAfterRecording(meetingId)),
         );
@@ -1462,6 +1477,56 @@ class _MainAppState extends State<MainApp> {
   /// Puts recent microphone recordings that never got a transcript (for
   /// example after a memory-pressure failure) back in line, so nothing said
   /// in the last day is lost. Runs once at start-up.
+  /// A folder path in VoiceWeave/import_vaani.txt starts the Vaani import
+  /// once at launch, then the file is removed.
+  Future<void> _importVaaniIfRequested() async {
+    final store = _store, memory = _memory, board = _commitmentsBoard;
+    final autopilot = _autopilot, settings = _aiSettings;
+    if (store == null ||
+        memory == null ||
+        board == null ||
+        autopilot == null ||
+        settings == null) {
+      return;
+    }
+    final dir = await getApplicationSupportDirectory();
+    final cleanup = File('${dir.path}/VoiceWeave/cleanup_old.txt');
+    if (await cleanup.exists()) {
+      await cleanup.delete();
+      final n = await removeMeetingsOlderThan(
+        store,
+        DateTime.now().subtract(const Duration(days: 7)),
+      );
+      await memory.refreshMeetings();
+      await board.load();
+      File('${dir.path}/VoiceWeave/import_vaani.log').writeAsStringSync(
+        'Removed $n meetings older than 7 days.\n',
+        mode: FileMode.append,
+      );
+    }
+    final request = File('${dir.path}/VoiceWeave/import_vaani.txt');
+    final log = File('${dir.path}/VoiceWeave/import_vaani.log');
+    if (!await request.exists()) return;
+    final path = (await request.readAsString()).trim();
+    await request.delete();
+    String line;
+    try {
+      line = await runVaaniImport(
+        store: store,
+        memory: memory,
+        board: board,
+        autopilot: autopilot,
+        settings: settings,
+        path: path,
+        onStatus: (t) => log.writeAsStringSync('$t\n', mode: FileMode.append),
+      );
+    } catch (e) {
+      line = 'Import failed: ${e.runtimeType}';
+    }
+    log.writeAsStringSync('$line\n', mode: FileMode.append);
+    _menuBar?.toast(line);
+  }
+
   Future<void> _recoverUnfinishedDictations() async {
     final store = _store;
     final queue = _queue;

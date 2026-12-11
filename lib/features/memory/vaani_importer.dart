@@ -47,10 +47,10 @@ class VaaniImporter {
       if (e is Directory && File('${e.path}/meeting.json').existsSync()) e,
   ];
 
-  /// Meetings that started after [audioSince] also get their audio copied.
+  /// Only meetings that started after [since] are brought in, with audio.
   Future<VaaniImportResult> importFrom(
     Directory root, {
-    DateTime? audioSince,
+    required DateTime since,
     void Function(int done, int total)? onProgress,
   }) async {
     final folders = findMeetings(root)
@@ -59,7 +59,7 @@ class VaaniImporter {
     final recent = <ImportedMeeting>[];
     for (final (i, dir) in folders.indexed) {
       try {
-        final r = await _importOne(dir, audioSince);
+        final r = await _importOne(dir, since);
         r.created ? imported++ : skipped++;
         if (r.audioAdded) audioAdded++;
         if (r.recent != null) recent.add(r.recent!);
@@ -79,7 +79,7 @@ class VaaniImporter {
 
   Future<({bool created, bool audioAdded, ImportedMeeting? recent})> _importOne(
     Directory dir,
-    DateTime? audioSince,
+    DateTime since,
   ) async {
     final name = dir.path.split('/').last;
     final id = 'vaani-$name';
@@ -90,7 +90,10 @@ class VaaniImporter {
         DateTime.tryParse('${meta['startedAt']}') ??
         dir.statSync().modified.toUtc();
     final title = ('${meta['title'] ?? ''}').trim();
-    final isRecent = audioSince != null && started.isAfter(audioSince);
+    if (!started.isAfter(since)) {
+      return (created: false, audioAdded: false, recent: null);
+    }
+    const isRecent = true;
     final segments = await _segments(dir, id);
     if (segments.isEmpty) {
       return (created: false, audioAdded: false, recent: null);
