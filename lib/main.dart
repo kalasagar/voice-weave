@@ -796,6 +796,16 @@ class _MainAppState extends State<MainApp> {
                         .take(int.parse(parts[1])))
                   i.item.id,
               ], true);
+            case 'startsession':
+              // Throwaway database only: starts a Copilot session for the
+              // ticked commitments and records the outcome.
+              {
+                final r = await _commitmentsBoard!.workWithCopilot();
+                File('/tmp/vw-session.txt').writeAsStringSync(
+                  'problem=${r.problem} files=${r.files}\n',
+                  mode: FileMode.append,
+                );
+              }
             case 'focustab':
               debugFocusTab.value = int.parse(parts[1]);
             case 'importvaani':
