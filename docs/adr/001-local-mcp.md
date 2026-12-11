@@ -18,7 +18,9 @@ B. The app listens on one Unix socket per Copilot session, inside a 0700 folder.
 Read-only in phase 1. Never audio. Scope is enforced in the app, not by the session. Meeting text is returned inside explicit "untrusted data" framing. Transcript reads are chunked and size-capped. Every call is logged (tool and ids, never content) to `~/Library/Logs/VoiceWeave/mcp.log`. Sockets close on app quit and after 12 hours; stale sockets and old session folders are swept at launch. No plaintext meeting files are written to disk.
 
 ## Consequences
-The app must be running, so a session shows a clear "Voice Weave is not running" error otherwise. Phase 2 (deferred): `propose_commitment`, landing as `proposed` in the Review stage with a per-session cap. Never an update or delete tool, and never auto-allowed.
+The app must be running, so a session shows a clear "Voice Weave is not running" error otherwise. Phase 2 (built): `propose_commitment` needs a line number and a verbatim quote that is checked against the transcript, lands as `proposed` in the Inbox, and is capped at 5 per session. There is no update or delete tool.
+
+Fallback: while Copilot blocks the live tools (registry policy 403), sessions also get a private folder of the attached files, swept after a day. Turn it off once the policy allows the server.
 
 ## Council record
 Draft: design agent (A, B, C). Critics: red-team (B with write tools off), operability (B is the best security for the cost; ranks E > C > B > A on effort), simplicity (E suffices for read-only context; B is the right shape if writes are wanted). The tension between simplicity and privacy was resolved toward privacy, because the folder export is plaintext on disk.

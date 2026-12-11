@@ -47,7 +47,16 @@ class CopilotMeeting {
 /// What goes into the session folder besides the commitments themselves:
 /// exactly the files the user ticked, per meeting.
 class CopilotContext {
-  const CopilotContext({this.meetings = const [], this.prompt});
+  const CopilotContext({
+    this.meetings = const [],
+    this.prompt,
+    this.alsoWriteFiles = true,
+  });
+
+  /// Also write the attached files into the session folder. Needed while
+  /// Copilot blocks the live tools; the folder is private to the user and is
+  /// swept after a day.
+  final bool alsoWriteFiles;
 
   final List<CopilotMeeting> meetings;
 
@@ -120,6 +129,7 @@ Future<int> openCopilotSession(
   EncryptedMeetingStore store,
   List<CopilotTarget> targets, {
   CopilotContext context = const CopilotContext(),
+  Future<void> Function()? onChanged,
 }) async {
   if (targets.isEmpty) {
     throw const CopilotLaunchFailure('Select at least one commitment first.');
@@ -154,7 +164,7 @@ Future<int> openCopilotSession(
   );
   // The session reads meetings through the app, so no decrypted copy is
   // written to disk and the session can start in any directory.
-  final mcp = await McpHost.instance.start(store, scope);
+  final mcp = await McpHost.instance.start(store, scope, onChanged: onChanged);
   final support = await getApplicationSupportDirectory();
   final dir = Directory(
     '${support.path}/VoiceWeave/copilot-sessions/session-${DateTime.now().millisecondsSinceEpoch}',
@@ -173,19 +183,26 @@ Future<int> openCopilotSession(
       },
     }),
   );
+  var fileCount = 0;
+  if (context.alsoWriteFiles) {
+    fileCount = await _writeFiles(store, targets, context, dir.path);
+  }
   final prompt = (context.prompt ?? '').trim().isEmpty
       ? defaultCopilotPrompt
       : context.prompt!.trim();
   await File('${dir.path}/prompt.txt').writeAsString(
     '$prompt\n\nUse the voiceweave tools to read the meetings. Call '
     'get_selection first: it lists the commitments to work on and which '
-    'meeting files are attached.',
+    'meeting files are attached.'
+    '${context.alsoWriteFiles ? '\n\nIf the voiceweave tools are not available, read the same context from the files in ${dir.path} (start with commitments.md).' : ''}',
   );
   final script = File('${dir.path}/start.command');
   await script.writeAsString(
     '#!/bin/zsh\n'
     'cd "\$HOME"\n'
-    'exec ${_quote(copilot)} --additional-mcp-config '
+    'exec ${_quote(copilot)} '
+    '${context.alsoWriteFiles ? '--add-dir ${_quote(dir.path)} ' : ''}'
+    '--additional-mcp-config '
     '${_quote('@${dir.path}/mcp.json')} '
     '-i "\$(cat ${_quote('${dir.path}/prompt.txt')})"\n',
   );
@@ -194,7 +211,90 @@ Future<int> openCopilotSession(
   if (result.exitCode != 0) {
     throw const CopilotLaunchFailure('Terminal could not be opened.');
   }
-  return scope.meetings.fold<int>(0, (n, m) => n + m.attachedCount);
+  return fileCount > 0
+      ? fileCount
+      : scope.meetings.fold<int>(0, (n, m) => n + m.attachedCount);
+}
+
+String _slug(String title) {
+  final s = title
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+  return s.isEmpty ? 'meeting' : (s.length > 40 ? s.substring(0, 40) : s);
+}
+
+/// Writes commitments.md plus the attached files per meeting. Returns how
+/// many files were written.
+Future<int> _writeFiles(
+  EncryptedMeetingStore store,
+  List<CopilotTarget> targets,
+  CopilotContext context,
+  String dir,
+) async {
+  final folders = <String, String>{};
+  for (final m in context.meetings) {
+    folders[m.id] =
+        'meetings/${(folders.length + 1).toString().padLeft(2, '0')}-${_slug(m.title)}';
+  }
+  final out = StringBuffer(
+    '# Commitments to work on\n\nQuotes are verbatim.\n\n',
+  );
+  for (final t in targets) {
+    out.writeln('## ${t.item.text}');
+    out.writeln(
+      '- Meeting: ${t.meetingTitle} (${folders[t.meetingId] ?? 'not attached'})',
+    );
+    try {
+      final sources = await store.listFollowUpItemSources(t.item.id, limit: 3);
+      for (final e in sources.sources) {
+        final q = e.source.reference?.quote;
+        if (q != null) out.writeln('- Quote: "$q"');
+      }
+    } catch (_) {
+      // Quotes are extra context.
+    }
+    out.writeln();
+  }
+  await File('$dir/commitments.md').writeAsString(out.toString());
+  var n = 1;
+  for (final m in context.meetings) {
+    final folder = '$dir/${folders[m.id]}';
+    await Directory(folder).create(recursive: true);
+    try {
+      final notes = await store.readMeetingNotes(m.id);
+      final at = notes.lastIndexOf(_summaryMarker);
+      if (m.summary && at >= 0) {
+        await File('$folder/summary.md')
+            .writeAsString('# ${m.title}\n\n${notes.substring(at).trim()}\n');
+        n++;
+      }
+      if (m.notes) {
+        final mine = (at >= 0 ? notes.substring(0, at) : notes).trim();
+        if (mine.isNotEmpty) {
+          await File('$folder/notes.md').writeAsString('$mine\n');
+          n++;
+        }
+      }
+      if (m.transcript) {
+        final t = await store.readCurrentTranscript(m.id);
+        if (t != null && t.segments.isNotEmpty) {
+          final b = StringBuffer('# ${m.title}, transcript\n\n');
+          for (final seg in t.segments) {
+            final sec = (seg.start.inSeconds % 60).toString().padLeft(2, '0');
+            b.writeln(
+              '[${seg.start.inMinutes}:$sec] ${seg.speaker ?? 'Speaker'}: ${seg.text}',
+            );
+          }
+          await File('$folder/transcript.md').writeAsString(b.toString());
+          n++;
+        }
+      }
+    } catch (_) {
+      // An unreadable meeting leaves the others in place.
+    }
+  }
+  return n;
 }
 
 String _quote(String value) => "'${value.replaceAll("'", "'\\''")}'";

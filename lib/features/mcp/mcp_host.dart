@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/evidence.dart';
+import '../../core/follow_up.dart';
 import '../../storage/encrypted_meeting_store.dart';
 
 /// One commitment the user chose to work on.
@@ -78,14 +80,26 @@ class _ToolError implements Exception {
 /// Serves the Voice Weave MCP tools to one Copilot session over a Unix
 /// socket. Read-only: no tool changes anything, and audio is never offered.
 class McpSession {
-  McpSession._(this.id, this._server, this.socketPath, this._store, this.scope);
+  McpSession._(
+    this.id,
+    this._server,
+    this.socketPath,
+    this._store,
+    this.scope,
+    this._onChanged,
+  );
 
   final String id;
   final ServerSocket _server;
   final String socketPath;
   final EncryptedMeetingStore _store;
   final McpScope scope;
+  final Future<void> Function()? _onChanged;
   Timer? _expiry;
+  int _proposed = 0;
+
+  /// Most commitments one session may propose.
+  static const maxProposals = 5;
 
   Future<void> close() async {
     _expiry?.cancel();
@@ -130,7 +144,8 @@ class McpSession {
           'serverInfo': {'name': 'voiceweave', 'version': '1.0.0'},
           'instructions':
               'Meetings and commitments the user chose in Voice Weave. Call '
-              'get_selection first. Only attached meetings can be read.',
+              'get_selection first. Only attached meetings can be read. '
+              'propose_commitment only suggests; the user decides.',
         });
       case 'ping':
         return _ok(id, {});
@@ -259,6 +274,33 @@ class McpSession {
       },
     },
     {
+      'name': 'propose_commitment',
+      'description':
+          'Suggest a commitment you found while reading a transcript. It is '
+          'added to the user\'s Inbox as proposed; the user accepts or '
+          'rejects it. Needs the line number and a verbatim quote from that '
+          'line. At most 5 per session. Changes nothing else.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'meeting_id': {'type': 'string'},
+          'line': {
+            'type': 'integer',
+            'description': 'Transcript line number from get_transcript.',
+          },
+          'quote': {
+            'type': 'string',
+            'description': 'Exact words from that line.',
+          },
+          'text': {
+            'type': 'string',
+            'description': 'The commitment, e.g. "Priya will send the deck".',
+          },
+        },
+        'required': ['meeting_id', 'line', 'quote', 'text'],
+      },
+    },
+    {
       'name': 'list_commitments',
       'description':
           'Commitments from one attached meeting (or all attached meetings), '
@@ -274,6 +316,8 @@ class McpSession {
 
   Future<String> _call(String name, Map<String, Object?> a) async {
     switch (name) {
+      case 'propose_commitment':
+        return _propose(a);
       case 'get_selection':
         return _selection();
       case 'list_meetings':
@@ -452,6 +496,80 @@ class McpSession {
         : out.toString();
   }
 
+  static final _random = Random.secure();
+
+  /// Adds one proposed commitment backed by a verbatim quote. Nothing is
+  /// accepted for the user, and nothing existing is changed.
+  Future<String> _propose(Map<String, Object?> a) async {
+    final m = _attached(a['meeting_id']);
+    if (!m.transcript) {
+      throw _ToolError(
+        'Attach the transcript of "${m.title}" first, so the quote can be '
+        'checked.',
+      );
+    }
+    if (_proposed >= maxProposals) {
+      throw _ToolError(
+        'This session already proposed $maxProposals commitments, the most '
+        'allowed. Ask the user to review them in the Voice Weave Inbox.',
+      );
+    }
+    final text = '${a['text'] ?? ''}'.trim();
+    final quote = '${a['quote'] ?? ''}'.trim();
+    final line = (a['line'] as num?)?.toInt();
+    if (text.isEmpty || text.length > 300 || quote.isEmpty || line == null) {
+      throw _ToolError(
+        'Give text (up to 300 characters), a quote and the line number.',
+      );
+    }
+    final t = await _store.readCurrentTranscript(m.id);
+    if (t == null || line < 0 || line >= t.segments.length) {
+      throw _ToolError('There is no line $line in that transcript.');
+    }
+    final seg = t.segments[line];
+    final at = seg.text.indexOf(quote);
+    if (at < 0) {
+      throw _ToolError(
+        'That quote is not word for word in line $line. Copy it exactly '
+        'from get_transcript.',
+      );
+    }
+    String id() => List.generate(
+      16,
+      (_) => _random.nextInt(256),
+    ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final itemId = id();
+    final now = DateTime.now();
+    await _store.createFollowUpItem(
+      FollowUpItem(
+        id: itemId,
+        kind: FollowUpKind.commitment,
+        text: text,
+        status: 'proposed',
+        version: 0,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await _store.addFollowUpItemSource(
+      itemId: itemId,
+      expectedVersion: 0,
+      reference: SourceReference(
+        meetingId: m.id,
+        revisionId: t.id,
+        segmentId: seg.id,
+        startOffset: at,
+        endOffset: at + quote.length,
+        quote: quote,
+      ),
+      updatedAt: now,
+    );
+    _proposed++;
+    await _onChanged?.call();
+    return 'Proposed. It is in the user\'s Inbox to accept or reject '
+        '($_proposed of $maxProposals for this session).';
+  }
+
   Future<String> _commitments(String? meetingId) async {
     if (meetingId != null) _attached(meetingId);
     final out = StringBuffer(_untrusted);
@@ -508,8 +626,9 @@ class McpHost {
   /// Starts a session limited to [scope]. Returns the shim path and socket.
   Future<({String shim, String socket})> start(
     EncryptedMeetingStore store,
-    McpScope scope,
-  ) async {
+    McpScope scope, {
+    Future<void> Function()? onChanged,
+  }) async {
     await sweepStale();
     final shim = await _installShim();
     final root = Directory(_root);
@@ -526,7 +645,14 @@ class McpHost {
       0,
     );
     await Process.run('chmod', ['600', socketPath]);
-    final session = McpSession._(id, server, socketPath, store, scope);
+    final session = McpSession._(
+      id,
+      server,
+      socketPath,
+      store,
+      scope,
+      onChanged,
+    );
     session._expiry = Timer(_maxAge, () {
       _sessions.remove(id);
       session.close();

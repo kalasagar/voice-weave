@@ -200,7 +200,12 @@ class CommitmentsBoard extends ChangeNotifier {
           ),
     ];
     try {
-      final files = await openCopilotSession(_store, chosen, context: context);
+      final files = await openCopilotSession(
+        _store,
+        chosen,
+        context: context,
+        onChanged: load,
+      );
       selected.clear();
       notifyListeners();
       return (problem: null, files: files);
