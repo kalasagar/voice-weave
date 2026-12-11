@@ -40,6 +40,8 @@ import 'core_app/commitments_board.dart';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'features/commitments/copilot_session_launcher.dart';
+import 'features/mcp/mcp_host.dart';
 import 'features/memory/vaani_import_flow.dart';
 import 'features/memory/vaani_importer.dart';
 import 'core_app/debug_hooks.dart';
@@ -800,7 +802,33 @@ class _MainAppState extends State<MainApp> {
               // Throwaway database only: starts a Copilot session for the
               // ticked commitments and records the outcome.
               {
-                final r = await _commitmentsBoard!.workWithCopilot();
+                final board = _commitmentsBoard!;
+                final seen = <String, McpMeeting>{};
+                for (final i in board.items) {
+                  if (!board.selected.contains(i.item.id)) continue;
+                  seen[i.meeting.id] = McpMeeting(
+                    id: i.meeting.id,
+                    title: i.meeting.title,
+                    startedAt: i.meeting.startedAt,
+                    summary: true,
+                    transcript: true,
+                    notes: false,
+                  );
+                }
+                final r = await board.workWithCopilot(
+                  context: CopilotContext(
+                    meetings: [
+                      for (final m in seen.values)
+                        CopilotMeeting(
+                          id: m.id,
+                          title: m.title,
+                          startedAt: m.startedAt,
+                          summary: true,
+                          transcript: true,
+                        ),
+                    ],
+                  ),
+                );
                 File('/tmp/vw-session.txt').writeAsStringSync(
                   'problem=${r.problem} files=${r.files}\n',
                   mode: FileMode.append,
@@ -1109,6 +1137,7 @@ class _MainAppState extends State<MainApp> {
           if (mounted) setState(() {});
         });
         unawaited(queue.load().then((_) => _recoverUnfinishedDictations()));
+        unawaited(McpHost.sweepStale());
         Future<void>.delayed(
           const Duration(seconds: 10),
           _importVaaniIfRequested,

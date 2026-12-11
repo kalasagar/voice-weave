@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -5,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/follow_up.dart';
 import '../../storage/encrypted_meeting_store.dart';
 import '../intelligence/copilot_model_client.dart';
+import '../mcp/mcp_host.dart';
 
 class CopilotLaunchFailure implements Exception {
   const CopilotLaunchFailure(this.message);
@@ -102,9 +104,9 @@ Future<MeetingFiles> probeMeetingFiles(
 }
 
 const defaultCopilotPrompt =
-    'Help me work on these commitments from my meetings. Read commitments.md '
-    'and the meeting files in the context folder first, then work only on the '
-    'commitments listed there.';
+    'Help me work on these commitments from my meetings. Read the attached '
+    'meeting context first, then work only on the commitments in the '
+    'selection.';
 
 /// Opens an interactive GitHub Copilot CLI session in Terminal. The session
 /// starts inside a folder holding `commitments.md` (with verbatim quotes) and,
@@ -126,73 +128,65 @@ Future<int> openCopilotSession(
   if (copilot == null) {
     throw const CopilotLaunchFailure('The Copilot CLI is not installed.');
   }
+  final scope = McpScope(
+    commitments: [
+      for (final t in targets)
+        McpCommitment(
+          id: t.item.id,
+          text: t.item.text,
+          status: t.item.status,
+          createdAt: t.item.createdAt,
+          meetingId: t.meetingId,
+          meetingTitle: t.meetingTitle,
+        ),
+    ],
+    meetings: [
+      for (final m in context.meetings)
+        McpMeeting(
+          id: m.id,
+          title: m.title,
+          startedAt: m.startedAt,
+          summary: m.summary,
+          transcript: m.transcript,
+          notes: m.notes,
+        ),
+    ],
+  );
+  // The session reads meetings through the app, so no decrypted copy is
+  // written to disk and the session can start in any directory.
+  final mcp = await McpHost.instance.start(store, scope);
   final support = await getApplicationSupportDirectory();
-  final stamp = DateTime.now().millisecondsSinceEpoch;
   final dir = Directory(
-    '${support.path}/VoiceWeave/copilot-sessions/session-$stamp',
+    '${support.path}/VoiceWeave/copilot-sessions/session-${DateTime.now().millisecondsSinceEpoch}',
   );
   await dir.create(recursive: true);
-
-  final meetingFolders = <String, String>{};
-  for (final m in context.meetings) {
-    meetingFolders[m.id] =
-        'meetings/${(meetingFolders.length + 1).toString().padLeft(2, '0')}-'
-        '${_slug(m.title)}';
-  }
-
-  final commitments = StringBuffer()
-    ..writeln('# Commitments to work on')
-    ..writeln()
-    ..writeln('Quotes are verbatim from the meeting transcripts.')
-    ..writeln();
-  for (final t in targets) {
-    final folder = meetingFolders[t.meetingId];
-    commitments
-      ..writeln('## ${t.item.text}')
-      ..writeln('- Status: ${t.item.status}')
-      ..writeln(
-        '- Promised: ${_day(t.item.createdAt)} (${_ago(t.item.createdAt)})',
-      )
-      ..writeln(
-        '- Meeting: ${t.meetingTitle}, ${_day(t.meetingStart)}'
-        '${folder == null ? '' : ' ($folder)'}',
-      );
-    if (t.item.owner != null) commitments.writeln('- Owner: ${t.item.owner}');
-    try {
-      final sources = await store.listFollowUpItemSources(t.item.id, limit: 5);
-      for (final entry in sources.sources) {
-        final quote = entry.source.reference?.quote;
-        if (quote != null) commitments.writeln('- Quote: "$quote"');
-      }
-    } catch (_) {
-      // Quotes are extra context; the commitment itself still goes in.
-    }
-    commitments.writeln();
-  }
-  await File('${dir.path}/commitments.md')
-      .writeAsString(commitments.toString());
-
-  final written = <String>['commitments.md'];
-  for (final m in context.meetings) {
-    final rel = meetingFolders[m.id]!;
-    await Directory('${dir.path}/$rel').create(recursive: true);
-    for (final name in await _writeMeeting(store, m, '${dir.path}/$rel')) {
-      written.add('$rel/$name');
-    }
-  }
-
+  await Process.run('chmod', ['700', dir.path]);
+  await File('${dir.path}/mcp.json').writeAsString(
+    jsonEncode({
+      'mcpServers': {
+        'voiceweave': {
+          'type': 'local',
+          'command': mcp.shim,
+          'args': [mcp.socket],
+          'tools': ['*'],
+        },
+      },
+    }),
+  );
   final prompt = (context.prompt ?? '').trim().isEmpty
       ? defaultCopilotPrompt
       : context.prompt!.trim();
   await File('${dir.path}/prompt.txt').writeAsString(
-    '$prompt\n\nContext folder: ${dir.path}\nFiles in it:\n'
-    '${written.map((f) => '- $f').join('\n')}',
+    '$prompt\n\nUse the voiceweave tools to read the meetings. Call '
+    'get_selection first: it lists the commitments to work on and which '
+    'meeting files are attached.',
   );
   final script = File('${dir.path}/start.command');
   await script.writeAsString(
     '#!/bin/zsh\n'
     'cd "\$HOME"\n'
-    'exec ${_quote(copilot)} --add-dir ${_quote(dir.path)} '
+    'exec ${_quote(copilot)} --additional-mcp-config '
+    '${_quote('@${dir.path}/mcp.json')} '
     '-i "\$(cat ${_quote('${dir.path}/prompt.txt')})"\n',
   );
   await Process.run('chmod', ['700', script.path]);
@@ -200,67 +194,7 @@ Future<int> openCopilotSession(
   if (result.exitCode != 0) {
     throw const CopilotLaunchFailure('Terminal could not be opened.');
   }
-  return written.length;
-}
-
-/// Writes the files the user ticked for one meeting; returns their names.
-Future<List<String>> _writeMeeting(
-  EncryptedMeetingStore store,
-  CopilotMeeting m,
-  String folder,
-) async {
-  final written = <String>[];
-  try {
-    final notes = await store.readMeetingNotes(m.id);
-    final at = notes.lastIndexOf(_summaryMarker);
-    if (m.summary && at >= 0) {
-      await File('$folder/summary.md')
-          .writeAsString('# ${m.title}\n\n${notes.substring(at).trim()}\n');
-      written.add('summary.md');
-    }
-    if (m.notes) {
-      final mine = (at >= 0 ? notes.substring(0, at) : notes).trim();
-      if (mine.isNotEmpty) {
-        await File('$folder/notes.md').writeAsString('$mine\n');
-        written.add('notes.md');
-      }
-    }
-    if (m.transcript) {
-      final transcript = await store.readCurrentTranscript(m.id);
-      if (transcript != null && transcript.segments.isNotEmpty) {
-        final out = StringBuffer('# ${m.title}, transcript\n\n');
-        for (final s in transcript.segments) {
-          final min = s.start.inMinutes;
-          final sec = (s.start.inSeconds % 60).toString().padLeft(2, '0');
-          out.writeln('[$min:$sec] ${s.speaker ?? 'Speaker'}: ${s.text}');
-        }
-        await File('$folder/transcript.md').writeAsString(out.toString());
-        written.add('transcript.md');
-      }
-    }
-  } catch (_) {
-    // A meeting that cannot be read still leaves its commitments in place.
-  }
-  return written;
-}
-
-String _slug(String title) {
-  final s = title
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-      .replaceAll(RegExp(r'^-+|-+$'), '');
-  return s.isEmpty ? 'meeting' : (s.length > 40 ? s.substring(0, 40) : s);
-}
-
-String _day(DateTime d) => d.toLocal().toIso8601String().substring(0, 10);
-
-String _ago(DateTime d) {
-  final n = DateTime.now().difference(d).inDays;
-  return n <= 0
-      ? 'today'
-      : n == 1
-      ? 'yesterday'
-      : '$n days ago';
+  return scope.meetings.fold<int>(0, (n, m) => n + m.attachedCount);
 }
 
 String _quote(String value) => "'${value.replaceAll("'", "'\\''")}'";

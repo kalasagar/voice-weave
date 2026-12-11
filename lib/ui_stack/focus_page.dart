@@ -757,7 +757,7 @@ class _FocusPageState extends State<FocusPage> {
     _probes.clear();
     if (r.problem == null) _extras.clear();
     Toaster.instance.show(
-      r.problem ?? 'Copilot opened with ${r.files} files attached.',
+      r.problem ?? 'Copilot opened with ${r.files} meeting files available.',
     );
   }
 
@@ -768,19 +768,19 @@ class _FocusPageState extends State<FocusPage> {
           'work': ('Work on these', defaultCopilotPrompt),
           'plan': (
             'Plan how to do these',
-            'Read commitments.md and the meeting files in the context folder, then '
+            'Read the attached meeting context, then '
                 'propose a plan for the commitments listed there: the steps, '
                 'what I need, and the order. Work only on those commitments.',
           ),
           'draft': (
             'Draft the deliverables',
-            'Read commitments.md and the meeting files in the context folder, then '
+            'Read the attached meeting context, then '
                 'draft the first deliverable for each commitment listed there. '
                 'Work only on those commitments.',
           ),
           'status': (
             'Write status updates',
-            'Read commitments.md and the meeting files in the context folder, then '
+            'Read the attached meeting context, then '
                 'write a short status update I can send for each commitment '
                 'listed there.',
           ),
@@ -788,12 +788,12 @@ class _FocusPageState extends State<FocusPage> {
       : const {
           'chase': (
             'Plan the chase',
-            'Read commitments.md and the meeting files in the context folder, then '
+            'Read the attached meeting context, then '
                 'propose how I should chase each commitment listed there.',
           ),
           'nudge': (
             'Draft nudges',
-            'Read commitments.md and the meeting files in the context folder, then '
+            'Read the attached meeting context, then '
                 'draft a short, friendly nudge for each commitment listed '
                 'there, addressed to whoever owes it.',
           ),
@@ -980,7 +980,7 @@ class _FocusPageState extends State<FocusPage> {
             ),
             if (files != null)
               Text(
-                '$total file${total == 1 ? '' : 's'} will be attached',
+                '$total meeting file${total == 1 ? '' : 's'} will be available to Copilot',
                 style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
