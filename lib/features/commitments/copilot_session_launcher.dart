@@ -103,7 +103,7 @@ Future<MeetingFiles> probeMeetingFiles(
 
 const defaultCopilotPrompt =
     'Help me work on these commitments from my meetings. Read commitments.md '
-    'and the meeting files in this folder first, then work only on the '
+    'and the meeting files in the context folder first, then work only on the '
     'commitments listed there.';
 
 /// Opens an interactive GitHub Copilot CLI session in Terminal. The session
@@ -185,14 +185,15 @@ Future<int> openCopilotSession(
       ? defaultCopilotPrompt
       : context.prompt!.trim();
   await File('${dir.path}/prompt.txt').writeAsString(
-    '$prompt\n\nFiles in this folder:\n'
+    '$prompt\n\nContext folder: ${dir.path}\nFiles in it:\n'
     '${written.map((f) => '- $f').join('\n')}',
   );
   final script = File('${dir.path}/start.command');
   await script.writeAsString(
     '#!/bin/zsh\n'
-    'cd ${_quote(dir.path)}\n'
-    'exec ${_quote(copilot)} -i "\$(cat prompt.txt)"\n',
+    'cd "\$HOME"\n'
+    'exec ${_quote(copilot)} --add-dir ${_quote(dir.path)} '
+    '-i "\$(cat ${_quote('${dir.path}/prompt.txt')})"\n',
   );
   await Process.run('chmod', ['700', script.path]);
   final result = await Process.run('open', ['-a', 'Terminal', script.path]);

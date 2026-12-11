@@ -768,19 +768,19 @@ class _FocusPageState extends State<FocusPage> {
           'work': ('Work on these', defaultCopilotPrompt),
           'plan': (
             'Plan how to do these',
-            'Read commitments.md and the meeting files in this folder, then '
+            'Read commitments.md and the meeting files in the context folder, then '
                 'propose a plan for the commitments listed there: the steps, '
                 'what I need, and the order. Work only on those commitments.',
           ),
           'draft': (
             'Draft the deliverables',
-            'Read commitments.md and the meeting files in this folder, then '
+            'Read commitments.md and the meeting files in the context folder, then '
                 'draft the first deliverable for each commitment listed there. '
                 'Work only on those commitments.',
           ),
           'status': (
             'Write status updates',
-            'Read commitments.md and the meeting files in this folder, then '
+            'Read commitments.md and the meeting files in the context folder, then '
                 'write a short status update I can send for each commitment '
                 'listed there.',
           ),
@@ -788,12 +788,12 @@ class _FocusPageState extends State<FocusPage> {
       : const {
           'chase': (
             'Plan the chase',
-            'Read commitments.md and the meeting files in this folder, then '
+            'Read commitments.md and the meeting files in the context folder, then '
                 'propose how I should chase each commitment listed there.',
           ),
           'nudge': (
             'Draft nudges',
-            'Read commitments.md and the meeting files in this folder, then '
+            'Read commitments.md and the meeting files in the context folder, then '
                 'draft a short, friendly nudge for each commitment listed '
                 'there, addressed to whoever owes it.',
           ),
@@ -818,7 +818,12 @@ class _FocusPageState extends State<FocusPage> {
             // First sight of a meeting: attach its summary if it has one.
             _attach.putIfAbsent(
               m.id,
-              () => {if (files[k].hasSummary) 'summary'},
+              () => {
+                // Every meeting behind a ticked commitment brings its summary
+                // and transcript; notes stay opt-in.
+                if (files[k].hasSummary) 'summary',
+                if (files[k].hasTranscript) 'transcript',
+              },
             );
           }
         }
