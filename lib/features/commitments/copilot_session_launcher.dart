@@ -23,18 +23,31 @@ typedef CopilotTarget = ({
   DateTime meetingStart,
 });
 
-/// What goes into the session folder besides the commitments themselves.
-class CopilotContext {
-  const CopilotContext({
-    this.summaries = true,
-    this.transcripts = true,
+/// One meeting whose files the user chose to attach.
+class CopilotMeeting {
+  const CopilotMeeting({
+    required this.id,
+    required this.title,
+    required this.startedAt,
+    this.summary = false,
+    this.transcript = false,
     this.notes = false,
-    this.prompt,
   });
 
-  final bool summaries;
-  final bool transcripts;
+  final String id;
+  final String title;
+  final DateTime startedAt;
+  final bool summary;
+  final bool transcript;
   final bool notes;
+}
+
+/// What goes into the session folder besides the commitments themselves:
+/// exactly the files the user ticked, per meeting.
+class CopilotContext {
+  const CopilotContext({this.meetings = const [], this.prompt});
+
+  final List<CopilotMeeting> meetings;
 
   /// The opening message; a sensible default is used when null or empty.
   final String? prompt;
@@ -89,9 +102,9 @@ Future<MeetingFiles> probeMeetingFiles(
 }
 
 const defaultCopilotPrompt =
-    'Help me work through these commitments from my meetings. Read the files '
-    'in this folder first, then propose an order and start with the one that '
-    'has waited longest.';
+    'Help me work on these commitments from my meetings. Read commitments.md '
+    'and the meeting files in this folder first, then work only on the '
+    'commitments listed there.';
 
 /// Opens an interactive GitHub Copilot CLI session in Terminal. The session
 /// starts inside a folder holding `commitments.md` (with verbatim quotes) and,
@@ -120,15 +133,11 @@ Future<int> openCopilotSession(
   );
   await dir.create(recursive: true);
 
-  // Meetings in the order their first commitment was selected.
   final meetingFolders = <String, String>{};
-  for (final t in targets) {
-    meetingFolders.putIfAbsent(
-      t.meetingId,
-      () =>
-          'meetings/${(meetingFolders.length + 1).toString().padLeft(2, '0')}-'
-          '${_slug(t.meetingTitle)}',
-    );
+  for (final m in context.meetings) {
+    meetingFolders[m.id] =
+        'meetings/${(meetingFolders.length + 1).toString().padLeft(2, '0')}-'
+        '${_slug(m.title)}';
   }
 
   final commitments = StringBuffer()
@@ -137,6 +146,7 @@ Future<int> openCopilotSession(
     ..writeln('Quotes are verbatim from the meeting transcripts.')
     ..writeln();
   for (final t in targets) {
+    final folder = meetingFolders[t.meetingId];
     commitments
       ..writeln('## ${t.item.text}')
       ..writeln('- Status: ${t.item.status}')
@@ -145,7 +155,7 @@ Future<int> openCopilotSession(
       )
       ..writeln(
         '- Meeting: ${t.meetingTitle}, ${_day(t.meetingStart)}'
-        ' (${meetingFolders[t.meetingId]})',
+        '${folder == null ? '' : ' ($folder)'}',
       );
     if (t.item.owner != null) commitments.writeln('- Owner: ${t.item.owner}');
     try {
@@ -162,22 +172,21 @@ Future<int> openCopilotSession(
   await File('${dir.path}/commitments.md')
       .writeAsString(commitments.toString());
 
-  var files = 1;
-  final seen = <String>{};
-  for (final t in targets) {
-    if (!seen.add(t.meetingId)) continue;
-    final folder = Directory('${dir.path}/${meetingFolders[t.meetingId]}');
-    await folder.create(recursive: true);
-    files += await _writeMeeting(store, t, folder, context);
+  final written = <String>['commitments.md'];
+  for (final m in context.meetings) {
+    final rel = meetingFolders[m.id]!;
+    await Directory('${dir.path}/$rel').create(recursive: true);
+    for (final name in await _writeMeeting(store, m, '${dir.path}/$rel')) {
+      written.add('$rel/$name');
+    }
   }
 
   final prompt = (context.prompt ?? '').trim().isEmpty
       ? defaultCopilotPrompt
       : context.prompt!.trim();
   await File('${dir.path}/prompt.txt').writeAsString(
-    '$prompt\n\nFiles: commitments.md lists what to work on. Each folder under '
-    'meetings/ holds that meeting\'s summary.md, transcript.md and notes.md '
-    'when available.',
+    '$prompt\n\nFiles in this folder:\n'
+    '${written.map((f) => '- $f').join('\n')}',
   );
   final script = File('${dir.path}/start.command');
   await script.writeAsString(
@@ -190,45 +199,42 @@ Future<int> openCopilotSession(
   if (result.exitCode != 0) {
     throw const CopilotLaunchFailure('Terminal could not be opened.');
   }
-  return files;
+  return written.length;
 }
 
-/// Returns how many files were written for this meeting.
-Future<int> _writeMeeting(
+/// Writes the files the user ticked for one meeting; returns their names.
+Future<List<String>> _writeMeeting(
   EncryptedMeetingStore store,
-  CopilotTarget t,
-  Directory folder,
-  CopilotContext context,
+  CopilotMeeting m,
+  String folder,
 ) async {
-  var written = 0;
+  final written = <String>[];
   try {
-    final notes = await store.readMeetingNotes(t.meetingId);
+    final notes = await store.readMeetingNotes(m.id);
     final at = notes.lastIndexOf(_summaryMarker);
-    if (context.summaries && at >= 0) {
-      await File(
-        '${folder.path}/summary.md',
-      ).writeAsString('# ${t.meetingTitle}\n\n${notes.substring(at).trim()}\n');
-      written++;
+    if (m.summary && at >= 0) {
+      await File('$folder/summary.md')
+          .writeAsString('# ${m.title}\n\n${notes.substring(at).trim()}\n');
+      written.add('summary.md');
     }
-    if (context.notes) {
+    if (m.notes) {
       final mine = (at >= 0 ? notes.substring(0, at) : notes).trim();
       if (mine.isNotEmpty) {
-        await File('${folder.path}/notes.md').writeAsString('$mine\n');
-        written++;
+        await File('$folder/notes.md').writeAsString('$mine\n');
+        written.add('notes.md');
       }
     }
-    if (context.transcripts) {
-      final transcript = await store.readCurrentTranscript(t.meetingId);
+    if (m.transcript) {
+      final transcript = await store.readCurrentTranscript(m.id);
       if (transcript != null && transcript.segments.isNotEmpty) {
-        final out = StringBuffer('# ${t.meetingTitle}, transcript\n\n');
+        final out = StringBuffer('# ${m.title}, transcript\n\n');
         for (final s in transcript.segments) {
-          final m = s.start.inMinutes;
+          final min = s.start.inMinutes;
           final sec = (s.start.inSeconds % 60).toString().padLeft(2, '0');
-          out.writeln('[$m:$sec] ${s.speaker ?? 'Speaker'}: ${s.text}');
+          out.writeln('[$min:$sec] ${s.speaker ?? 'Speaker'}: ${s.text}');
         }
-        await File('${folder.path}/transcript.md')
-            .writeAsString(out.toString());
-        written++;
+        await File('$folder/transcript.md').writeAsString(out.toString());
+        written.add('transcript.md');
       }
     }
   } catch (_) {

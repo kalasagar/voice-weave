@@ -806,6 +806,14 @@ class _MainAppState extends State<MainApp> {
                   mode: FileMode.append,
                 );
               }
+            case 'selectlast':
+              // Debug only: ticks the last accepted commitment.
+              _commitmentsBoard!.setSelected([
+                _commitmentsBoard!.items
+                    .lastWhere((i) => i.item.status == 'mine')
+                    .item
+                    .id,
+              ], true);
             case 'focustab':
               debugFocusTab.value = int.parse(parts[1]);
             case 'importvaani':

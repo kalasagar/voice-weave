@@ -36,9 +36,14 @@ class FocusPage extends StatefulWidget {
 
 class _FocusPageState extends State<FocusPage> {
   bool _mine = true;
-  bool _summaries = true;
-  bool _transcripts = true;
-  bool _notes = false;
+
+  /// Files chosen per meeting: 'summary', 'transcript', 'notes'. Summary is
+  /// ticked by default; nothing else is attached unless you choose it.
+  final _attach = <String, Set<String>>{};
+
+  /// Meetings added by hand, beyond those the ticked commitments come from.
+  final _extras = <String, ({String title, DateTime start})>{};
+  String _template = 'work';
   final _prompt = TextEditingController(text: defaultCopilotPrompt);
   final _drafts = <String, _Draft>{};
   final _quotes = <String, Future<String>>{};
@@ -60,7 +65,11 @@ class _FocusPageState extends State<FocusPage> {
   void _switchTab(bool mine) {
     if (mine == _mine) return;
     s.board.clearSelected();
-    setState(() => _mine = mine);
+    setState(() {
+      _mine = mine;
+      _template = mine ? 'work' : 'chase';
+      _prompt.text = _templates(mine)[_template]!.$2;
+    });
   }
 
   @override
@@ -703,20 +712,92 @@ class _FocusPageState extends State<FocusPage> {
 
   // ----- Copilot panel -----
 
+  /// The meetings a session would draw files from: those behind the ticked
+  /// commitments, then any added by hand.
+  List<({String id, String title, DateTime start})> _sessionMeetings(
+    CommitmentsBoard board,
+  ) {
+    final out = <String, ({String id, String title, DateTime start})>{};
+    for (final i in board.items) {
+      if (board.selected.contains(i.item.id)) {
+        out.putIfAbsent(
+          i.meeting.id,
+          () => (
+            id: i.meeting.id,
+            title: meetingTitle(i.meeting.title),
+            start: i.meeting.startedAt,
+          ),
+        );
+      }
+    }
+    for (final e in _extras.entries) {
+      out.putIfAbsent(
+        e.key,
+        () => (id: e.key, title: e.value.title, start: e.value.start),
+      );
+    }
+    return out.values.toList();
+  }
+
   Future<void> _start(CommitmentsBoard board) async {
+    final meetings = [
+      for (final m in _sessionMeetings(board))
+        CopilotMeeting(
+          id: m.id,
+          title: m.title,
+          startedAt: m.start,
+          summary: _attach[m.id]?.contains('summary') ?? false,
+          transcript: _attach[m.id]?.contains('transcript') ?? false,
+          notes: _attach[m.id]?.contains('notes') ?? false,
+        ),
+    ];
     final r = await board.workWithCopilot(
-      context: CopilotContext(
-        summaries: _summaries,
-        transcripts: _transcripts,
-        notes: _notes,
-        prompt: _prompt.text,
-      ),
+      context: CopilotContext(meetings: meetings, prompt: _prompt.text),
     );
     _probes.clear();
+    if (r.problem == null) _extras.clear();
     Toaster.instance.show(
       r.problem ?? 'Copilot opened with ${r.files} files attached.',
     );
   }
+
+  /// Prompt choices: label and the first message each one writes. They all
+  /// work only on the commitments you ticked.
+  static Map<String, (String, String)> _templates(bool mine) => mine
+      ? const {
+          'work': ('Work on these', defaultCopilotPrompt),
+          'plan': (
+            'Plan how to do these',
+            'Read commitments.md and the meeting files in this folder, then '
+                'propose a plan for the commitments listed there: the steps, '
+                'what I need, and the order. Work only on those commitments.',
+          ),
+          'draft': (
+            'Draft the deliverables',
+            'Read commitments.md and the meeting files in this folder, then '
+                'draft the first deliverable for each commitment listed there. '
+                'Work only on those commitments.',
+          ),
+          'status': (
+            'Write status updates',
+            'Read commitments.md and the meeting files in this folder, then '
+                'write a short status update I can send for each commitment '
+                'listed there.',
+          ),
+        }
+      : const {
+          'chase': (
+            'Plan the chase',
+            'Read commitments.md and the meeting files in this folder, then '
+                'propose how I should chase each commitment listed there.',
+          ),
+          'nudge': (
+            'Draft nudges',
+            'Read commitments.md and the meeting files in this folder, then '
+                'draft a short, friendly nudge for each commitment listed '
+                'there, addressed to whoever owes it.',
+          ),
+        };
 
   static String _size(int bytes) => bytes < 1024
       ? '$bytes B'
@@ -724,55 +805,53 @@ class _FocusPageState extends State<FocusPage> {
       ? '${(bytes / 1024).round()} KB'
       : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 
-  /// The real files a session would hold: counts come from what exists in
-  /// each selected meeting, not from how many meetings are ticked.
-  Widget _contextRows(List<BoardItem> chosen) {
-    final ids = {for (final i in chosen) i.meeting.id}.toList();
+  /// One row per meeting, each with the files that exist for it. Nothing is
+  /// attached unless ticked; the count at the bottom is the real total.
+  Widget _contextRows(CommitmentsBoard board, List<BoardItem> chosen) {
+    final meetings = _sessionMeetings(board);
     return FutureBuilder<List<MeetingFiles>>(
-      future: Future.wait([for (final id in ids) _probe(id)]),
+      future: Future.wait([for (final m in meetings) _probe(m.id)]),
       builder: (context, snap) {
         final files = snap.data;
-        final m = ids.length;
-        final sums = files?.where((f) => f.hasSummary).length ?? 0;
-        final trs = files?.where((f) => f.hasTranscript).length ?? 0;
-        final nts = files?.where((f) => f.hasNotes).length ?? 0;
-        final bytes = files?.fold<int>(0, (a, f) => a + f.transcriptBytes) ?? 0;
-        Widget row(
-          String label,
-          String detail,
-          int have,
-          bool on,
-          void Function(bool) set,
-        ) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(
-            children: [
-              const Icon(Icons.description_outlined, size: 16, color: muted),
-              const SizedBox(width: 10),
-              Expanded(child: Text(label)),
-              Text(
-                files == null ? 'checking…' : detail,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: files != null && have == 0 ? amber : muted,
-                ),
-              ),
-              Switch(
-                value: on && have > 0,
-                onChanged: have == 0 ? null : (x) => setState(() => set(x)),
-              ),
-            ],
-          ),
-        );
-        final total =
-            1 +
-            (_summaries ? sums : 0) +
-            (_transcripts ? trs : 0) +
-            (_notes ? nts : 0);
+        if (files != null) {
+          for (final (k, m) in meetings.indexed) {
+            // First sight of a meeting: attach its summary if it has one.
+            _attach.putIfAbsent(
+              m.id,
+              () => {if (files[k].hasSummary) 'summary'},
+            );
+          }
+        }
+        var total = 1;
+        if (files != null) {
+          for (final (k, m) in meetings.indexed) {
+            final a = _attach[m.id] ?? const <String>{};
+            total +=
+                (a.contains('summary') && files[k].hasSummary ? 1 : 0) +
+                (a.contains('transcript') && files[k].hasTranscript ? 1 : 0) +
+                (a.contains('notes') && files[k].hasNotes ? 1 : 0);
+          }
+        }
+        Widget chip(String id, String kind, String label, bool exists) {
+          final on = (_attach[id]?.contains(kind) ?? false) && exists;
+          return FilterChip(
+            visualDensity: VisualDensity.compact,
+            label: Text(label, style: const TextStyle(fontSize: 12)),
+            selected: on,
+            onSelected: exists
+                ? (v) => setState(() {
+                    final set = _attach.putIfAbsent(id, () => <String>{});
+                    v ? set.add(kind) : set.remove(kind);
+                  })
+                : null,
+          );
+        }
+
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
                 children: [
                   const Icon(Icons.check, size: 16, color: muted),
@@ -786,44 +865,121 @@ class _FocusPageState extends State<FocusPage> {
                     'always',
                     style: TextStyle(fontSize: 12, color: muted),
                   ),
-                  const SizedBox(width: 12),
                 ],
               ),
             ),
-            row(
-              'Meeting summaries',
-              sums == 0 ? 'none yet' : '$sums of $m',
-              sums,
-              _summaries,
-              (v) => _summaries = v,
-            ),
-            row(
-              'Full transcripts',
-              trs == 0 ? 'none yet' : '$trs of $m · ${_size(bytes)}',
-              trs,
-              _transcripts,
-              (v) => _transcripts = v,
-            ),
-            row(
-              'Your notes',
-              nts == 0 ? 'none written' : '$nts of $m',
-              nts,
-              _notes,
-              (v) => _notes = v,
+            for (final (k, m) in meetings.indexed)
+              Container(
+                margin: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF7F9FA),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: line),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            m.title,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13.5,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (_extras.containsKey(m.id))
+                          IconButton(
+                            tooltip: 'Remove',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.close, size: 15),
+                            onPressed: () =>
+                                setState(() => _extras.remove(m.id)),
+                          ),
+                      ],
+                    ),
+                    if (files == null)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text(
+                          'checking…',
+                          style: TextStyle(fontSize: 12, color: muted),
+                        ),
+                      )
+                    else
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          chip(m.id, 'summary', 'Summary', files[k].hasSummary),
+                          chip(
+                            m.id,
+                            'transcript',
+                            files[k].hasTranscript
+                                ? 'Transcript · ${_size(files[k].transcriptBytes)}'
+                                : 'Transcript',
+                            files[k].hasTranscript,
+                          ),
+                          chip(m.id, 'notes', 'Notes', files[k].hasNotes),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: PopupMenuButton<String>(
+                tooltip: 'Attach files from another meeting',
+                onSelected: (id) {
+                  final m = s.memory.meetings.firstWhere((x) => x.id == id);
+                  setState(
+                    () => _extras[id] = (
+                      title: meetingTitle(m.title),
+                      start: m.startedAt,
+                    ),
+                  );
+                },
+                itemBuilder: (_) => [
+                  for (final m in s.memory.meetings.take(15))
+                    if (!meetings.any((x) => x.id == m.id))
+                      PopupMenuItem(
+                        value: m.id,
+                        child: Text(
+                          '${meetingTitle(m.title)} · ${whenLabel(m.startedAt)}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                ],
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add, size: 16, color: accent),
+                      SizedBox(width: 4),
+                      Text(
+                        'Add another meeting',
+                        style: TextStyle(
+                          color: accent,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
             if (files != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '$total file${total == 1 ? '' : 's'} will be attached',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: accent,
-                    ),
-                  ),
+              Text(
+                '$total file${total == 1 ? '' : 's'} will be attached',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: accent,
                 ),
               ),
           ],
@@ -837,35 +993,6 @@ class _FocusPageState extends State<FocusPage> {
       for (final i in board.items)
         if (board.selected.contains(i.item.id)) i,
     ];
-    Widget quick(String label, String text) => ActionChip(
-      label: Text(label, style: const TextStyle(fontSize: 12.5)),
-      onPressed: () => setState(() => _prompt.text = text),
-    );
-    final quicks = _mine
-        ? [
-            quick(
-              'Plan the order',
-              'Read the meeting files, then propose the order I should do these in and why.',
-            ),
-            quick(
-              'Draft the deliverable',
-              'Read the meeting files, then draft the first deliverable for the commitment that has waited longest.',
-            ),
-            quick(
-              'Write status updates',
-              'Read the meeting files, then write a short status update for each commitment that I can send.',
-            ),
-          ]
-        : [
-            quick(
-              'Plan the chase',
-              'Read the meeting files, then propose who I should chase first and how.',
-            ),
-            quick(
-              'Draft nudges',
-              'Read the meeting files, then draft a short, friendly nudge for each person.',
-            ),
-          ];
     return Container(
       decoration: _card,
       child: Column(
@@ -919,27 +1046,49 @@ class _FocusPageState extends State<FocusPage> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  _contextRows(chosen),
+                  _contextRows(board, chosen),
                 ],
               ),
             ),
             const Divider(height: 1, color: line),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
-              child: TextField(
-                controller: _prompt,
-                minLines: 3,
-                maxLines: 6,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  labelText: 'First message',
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('$_mine-$_template'),
+                    initialValue: _templates(_mine).containsKey(_template)
+                        ? _template
+                        : _templates(_mine).keys.first,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      labelText: 'What should Copilot do',
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final e in _templates(_mine).entries)
+                        DropdownMenuItem(value: e.key, child: Text(e.value.$1)),
+                    ],
+                    onChanged: (k) => setState(() {
+                      _template = k!;
+                      _prompt.text = _templates(_mine)[k]!.$2;
+                    }),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _prompt,
+                    minLines: 3,
+                    maxLines: 6,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      labelText: 'First message (edit freely)',
+                    ),
+                  ),
+                ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Wrap(spacing: 8, runSpacing: 4, children: quicks),
-            ),
+
             Padding(
               padding: const EdgeInsets.all(18),
               child: SizedBox(
