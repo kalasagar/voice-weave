@@ -533,7 +533,8 @@ class CommitmentsRail extends StatelessWidget {
                         ? null
                         : () async {
                             final messenger = ScaffoldMessenger.of(context);
-                            final problem = await board.workWithCopilot();
+                            final r = await board.workWithCopilot();
+                            final problem = r.problem;
                             if (problem != null) {
                               messenger.showSnackBar(
                                 SnackBar(content: Text(problem)),

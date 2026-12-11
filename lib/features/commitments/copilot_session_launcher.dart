@@ -40,6 +40,54 @@ class CopilotContext {
   final String? prompt;
 }
 
+/// What actually exists for one meeting, so the panel can say what a session
+/// will receive instead of guessing.
+class MeetingFiles {
+  const MeetingFiles({
+    required this.hasSummary,
+    required this.hasNotes,
+    required this.transcriptLines,
+    required this.transcriptBytes,
+  });
+
+  final bool hasSummary;
+  final bool hasNotes;
+  final int transcriptLines;
+  final int transcriptBytes;
+
+  bool get hasTranscript => transcriptLines > 0;
+}
+
+const _summaryMarker = 'AI summary';
+
+Future<MeetingFiles> probeMeetingFiles(
+  EncryptedMeetingStore store,
+  String meetingId,
+) async {
+  var hasSummary = false, hasNotes = false, lines = 0, bytes = 0;
+  try {
+    final notes = await store.readMeetingNotes(meetingId);
+    final at = notes.lastIndexOf(_summaryMarker);
+    hasSummary = at >= 0;
+    hasNotes = (at >= 0 ? notes.substring(0, at) : notes).trim().isNotEmpty;
+    final transcript = await store.readCurrentTranscript(meetingId);
+    if (transcript != null) {
+      lines = transcript.segments.length;
+      for (final seg in transcript.segments) {
+        bytes += seg.text.length + 16;
+      }
+    }
+  } catch (_) {
+    // Unreadable means nothing to attach; the panel will say so.
+  }
+  return MeetingFiles(
+    hasSummary: hasSummary,
+    hasNotes: hasNotes,
+    transcriptLines: lines,
+    transcriptBytes: bytes,
+  );
+}
+
 const defaultCopilotPrompt =
     'Help me work through these commitments from my meetings. Read the files '
     'in this folder first, then propose an order and start with the one that '
@@ -53,7 +101,7 @@ const defaultCopilotPrompt =
 ///
 /// The session is started by opening a `.command` script, so no Automation
 /// permission is needed.
-Future<void> openCopilotSession(
+Future<int> openCopilotSession(
   EncryptedMeetingStore store,
   List<CopilotTarget> targets, {
   CopilotContext context = const CopilotContext(),
@@ -114,12 +162,13 @@ Future<void> openCopilotSession(
   await File('${dir.path}/commitments.md')
       .writeAsString(commitments.toString());
 
+  var files = 1;
   final seen = <String>{};
   for (final t in targets) {
     if (!seen.add(t.meetingId)) continue;
     final folder = Directory('${dir.path}/${meetingFolders[t.meetingId]}');
     await folder.create(recursive: true);
-    await _writeMeeting(store, t, folder, context);
+    files += await _writeMeeting(store, t, folder, context);
   }
 
   final prompt = (context.prompt ?? '').trim().isEmpty
@@ -141,27 +190,31 @@ Future<void> openCopilotSession(
   if (result.exitCode != 0) {
     throw const CopilotLaunchFailure('Terminal could not be opened.');
   }
+  return files;
 }
 
-Future<void> _writeMeeting(
+/// Returns how many files were written for this meeting.
+Future<int> _writeMeeting(
   EncryptedMeetingStore store,
   CopilotTarget t,
   Directory folder,
   CopilotContext context,
 ) async {
+  var written = 0;
   try {
     final notes = await store.readMeetingNotes(t.meetingId);
-    const marker = 'AI summary';
-    final at = notes.lastIndexOf(marker);
+    final at = notes.lastIndexOf(_summaryMarker);
     if (context.summaries && at >= 0) {
       await File(
         '${folder.path}/summary.md',
       ).writeAsString('# ${t.meetingTitle}\n\n${notes.substring(at).trim()}\n');
+      written++;
     }
     if (context.notes) {
       final mine = (at >= 0 ? notes.substring(0, at) : notes).trim();
       if (mine.isNotEmpty) {
         await File('${folder.path}/notes.md').writeAsString('$mine\n');
+        written++;
       }
     }
     if (context.transcripts) {
@@ -175,11 +228,13 @@ Future<void> _writeMeeting(
         }
         await File('${folder.path}/transcript.md')
             .writeAsString(out.toString());
+        written++;
       }
     }
   } catch (_) {
     // A meeting that cannot be read still leaves its commitments in place.
   }
+  return written;
 }
 
 String _slug(String title) {

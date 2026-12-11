@@ -42,6 +42,7 @@ class _FocusPageState extends State<FocusPage> {
   final _prompt = TextEditingController(text: defaultCopilotPrompt);
   final _drafts = <String, _Draft>{};
   final _quotes = <String, Future<String>>{};
+  final _probes = <String, Future<MeetingFiles>>{};
   final _nudger = NudgeDrafter();
 
   AppServices get s => widget.services;
@@ -90,6 +91,11 @@ class _FocusPageState extends State<FocusPage> {
         ? amber
         : muted;
   }
+
+  Future<MeetingFiles> _probe(String meetingId) => _probes.putIfAbsent(
+    meetingId,
+    () => probeMeetingFiles(s.store, meetingId),
+  );
 
   Future<String> _quoteOf(String itemId) =>
       _quotes.putIfAbsent(itemId, () async {
@@ -698,7 +704,7 @@ class _FocusPageState extends State<FocusPage> {
   // ----- Copilot panel -----
 
   Future<void> _start(CommitmentsBoard board) async {
-    final problem = await board.workWithCopilot(
+    final r = await board.workWithCopilot(
       context: CopilotContext(
         summaries: _summaries,
         transcripts: _transcripts,
@@ -706,7 +712,124 @@ class _FocusPageState extends State<FocusPage> {
         prompt: _prompt.text,
       ),
     );
-    if (problem != null) Toaster.instance.show(problem);
+    _probes.clear();
+    Toaster.instance.show(
+      r.problem ?? 'Copilot opened with ${r.files} files attached.',
+    );
+  }
+
+  static String _size(int bytes) => bytes < 1024
+      ? '$bytes B'
+      : bytes < 1024 * 1024
+      ? '${(bytes / 1024).round()} KB'
+      : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+
+  /// The real files a session would hold: counts come from what exists in
+  /// each selected meeting, not from how many meetings are ticked.
+  Widget _contextRows(List<BoardItem> chosen) {
+    final ids = {for (final i in chosen) i.meeting.id}.toList();
+    return FutureBuilder<List<MeetingFiles>>(
+      future: Future.wait([for (final id in ids) _probe(id)]),
+      builder: (context, snap) {
+        final files = snap.data;
+        final m = ids.length;
+        final sums = files?.where((f) => f.hasSummary).length ?? 0;
+        final trs = files?.where((f) => f.hasTranscript).length ?? 0;
+        final nts = files?.where((f) => f.hasNotes).length ?? 0;
+        final bytes = files?.fold<int>(0, (a, f) => a + f.transcriptBytes) ?? 0;
+        Widget row(
+          String label,
+          String detail,
+          int have,
+          bool on,
+          void Function(bool) set,
+        ) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              const Icon(Icons.description_outlined, size: 16, color: muted),
+              const SizedBox(width: 10),
+              Expanded(child: Text(label)),
+              Text(
+                files == null ? 'checking…' : detail,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: files != null && have == 0 ? amber : muted,
+                ),
+              ),
+              Switch(
+                value: on && have > 0,
+                onChanged: have == 0 ? null : (x) => setState(() => set(x)),
+              ),
+            ],
+          ),
+        );
+        final total =
+            1 +
+            (_summaries ? sums : 0) +
+            (_transcripts ? trs : 0) +
+            (_notes ? nts : 0);
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.check, size: 16, color: muted),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '${chosen.length} commitment${chosen.length == 1 ? '' : 's'} with quotes',
+                    ),
+                  ),
+                  const Text(
+                    'always',
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
+                  const SizedBox(width: 12),
+                ],
+              ),
+            ),
+            row(
+              'Meeting summaries',
+              sums == 0 ? 'none yet' : '$sums of $m',
+              sums,
+              _summaries,
+              (v) => _summaries = v,
+            ),
+            row(
+              'Full transcripts',
+              trs == 0 ? 'none yet' : '$trs of $m · ${_size(bytes)}',
+              trs,
+              _transcripts,
+              (v) => _transcripts = v,
+            ),
+            row(
+              'Your notes',
+              nts == 0 ? 'none written' : '$nts of $m',
+              nts,
+              _notes,
+              (v) => _notes = v,
+            ),
+            if (files != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '$total file${total == 1 ? '' : 's'} will be attached',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 
   Widget _panel(CommitmentsBoard board, List<BoardItem> tabItems) {
@@ -714,21 +837,6 @@ class _FocusPageState extends State<FocusPage> {
       for (final i in board.items)
         if (board.selected.contains(i.item.id)) i,
     ];
-    final meetings = {for (final i in chosen) i.meeting.id}.length;
-    Widget toggle(String label, String sub, bool v, void Function(bool) f) =>
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(
-            children: [
-              const Icon(Icons.description_outlined, size: 16, color: muted),
-              const SizedBox(width: 10),
-              Expanded(child: Text(label)),
-              if (sub.isNotEmpty)
-                Text(sub, style: const TextStyle(fontSize: 12, color: muted)),
-              Switch(value: v, onChanged: (x) => setState(() => f(x))),
-            ],
-          ),
-        );
     Widget quick(String label, String text) => ActionChip(
       label: Text(label, style: const TextStyle(fontSize: 12.5)),
       onPressed: () => setState(() => _prompt.text = text),
@@ -811,38 +919,7 @@ class _FocusPageState extends State<FocusPage> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.check, size: 16, color: muted),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            '${chosen.length} commitment${chosen.length == 1 ? '' : 's'} with quotes',
-                          ),
-                        ),
-                        const Text(
-                          'always',
-                          style: TextStyle(fontSize: 12, color: muted),
-                        ),
-                        const SizedBox(width: 12),
-                      ],
-                    ),
-                  ),
-                  toggle(
-                    'Meeting summaries',
-                    '$meetings',
-                    _summaries,
-                    (v) => _summaries = v,
-                  ),
-                  toggle(
-                    'Full transcripts',
-                    '$meetings',
-                    _transcripts,
-                    (v) => _transcripts = v,
-                  ),
-                  toggle('Your notes', '', _notes, (v) => _notes = v),
+                  _contextRows(chosen),
                 ],
               ),
             ),

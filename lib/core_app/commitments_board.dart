@@ -186,7 +186,7 @@ class CommitmentsBoard extends ChangeNotifier {
 
   /// Opens a Copilot session for the selected commitments, with each
   /// meeting's files attached. Returns a readable problem, or null.
-  Future<String?> workWithCopilot({
+  Future<({String? problem, int files})> workWithCopilot({
     CopilotContext context = const CopilotContext(),
   }) async {
     final chosen = <CopilotTarget>[
@@ -200,14 +200,14 @@ class CommitmentsBoard extends ChangeNotifier {
           ),
     ];
     try {
-      await openCopilotSession(_store, chosen, context: context);
+      final files = await openCopilotSession(_store, chosen, context: context);
       selected.clear();
       notifyListeners();
-      return null;
+      return (problem: null, files: files);
     } on CopilotLaunchFailure catch (e) {
-      return e.message;
+      return (problem: e.message, files: 0);
     } catch (_) {
-      return 'The Copilot session could not be started.';
+      return (problem: 'The Copilot session could not be started.', files: 0);
     }
   }
 }
