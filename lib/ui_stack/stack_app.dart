@@ -558,22 +558,6 @@ class _StackAppState extends State<StackApp> {
 
   // ----- body -----
 
-  Widget _withRail(Widget child) => LayoutBuilder(
-    builder: (context, c) => Row(
-      children: [
-        Expanded(child: child),
-        if (s.settings.commitmentsRail && c.maxWidth >= 1100) ...[
-          const VerticalDivider(),
-          CommitmentsRail(
-            services: s,
-            onOpenSource: _openSource,
-            onShowStage: _showStage,
-          ),
-        ],
-      ],
-    ),
-  );
-
   Widget _body() {
     switch (_page) {
       case 'focus':
@@ -591,7 +575,7 @@ class _StackAppState extends State<StackApp> {
       case 'rejected':
         return _listPage(Stage.rejected);
       case 'meetings':
-        return _withRail(MeetingsPage(services: s));
+        return MeetingsPage(services: s);
       case 'search':
         return _searchResults();
       case 'dictate':

@@ -345,14 +345,7 @@ class _Appearance extends StatelessWidget {
               ],
             ),
           ),
-          _card('Layout', [
-            _switch(
-              'Always show Mine and Follow up',
-              'The commitments rail beside the inbox and meetings',
-              st.commitmentsRail,
-              (v) => st.update(commitmentsRail: v),
-            ),
-          ]),
+          _card('Layout', []),
           _card('Developer', [
             _switch(
               'Developer tools',
