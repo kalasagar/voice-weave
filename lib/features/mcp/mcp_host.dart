@@ -330,8 +330,12 @@ class McpHost {
     // Compare content, not just size: a rebuilt shim can keep the same size.
     if (!await file.exists() ||
         !listEquals(await file.readAsBytes(), bundled)) {
-      await file.writeAsBytes(bundled, flush: true);
-      await Process.run('chmod', ['755', file.path]);
+      // Write a new file and rename it over the old one. Overwriting a running
+      // or cached signed binary in place makes macOS kill it (signal 9).
+      final tmp = File('${file.path}.new');
+      await tmp.writeAsBytes(bundled, flush: true);
+      await Process.run('chmod', ['755', tmp.path]);
+      await tmp.rename(file.path);
     }
     return file.path;
   }
