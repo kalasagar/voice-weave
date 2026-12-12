@@ -38,14 +38,13 @@ class AiSettings extends ChangeNotifier {
 
   /// Top bar: 'full' (title and search), 'compact' (search icon) or 'hidden'.
   String topBar = 'full';
-  bool railLabels = false;
-  bool commitmentsRail = true;
   bool developerTools = false;
   bool developmentChecks = false;
 
   /// The local MCP server answers tool calls. On by default; off makes every
   /// call return an error that says where to turn it back on.
   bool mcpEnabled = true;
+
   /// Per call app: 'ask' (default), 'always' or 'never', keyed by CallApp.id.
   Map<String, String> appRules = {};
 
@@ -90,8 +89,6 @@ class AiSettings extends ChangeNotifier {
           if (const {'full', 'compact', 'hidden'}.contains(raw['topBar'])) {
             settings.topBar = raw['topBar'] as String;
           }
-          settings.railLabels = raw['railLabels'] == true;
-          settings.commitmentsRail = raw['commitmentsRail'] != false;
           settings.developerTools = raw['developerTools'] == true;
           settings.developmentChecks = raw['developmentChecks'] == true;
           settings.mcpEnabled = raw['mcpEnabled'] != false;
@@ -161,8 +158,6 @@ class AiSettings extends ChangeNotifier {
     bool? warmUpModels,
     String? templateId,
     String? topBar,
-    bool? railLabels,
-    bool? commitmentsRail,
     bool? developerTools,
     bool? developmentChecks,
     bool? mcpEnabled,
@@ -181,8 +176,6 @@ class AiSettings extends ChangeNotifier {
     this.warmUpModels = warmUpModels ?? this.warmUpModels;
     this.templateId = templateId ?? this.templateId;
     this.topBar = topBar ?? this.topBar;
-    this.railLabels = railLabels ?? this.railLabels;
-    this.commitmentsRail = commitmentsRail ?? this.commitmentsRail;
     this.developerTools = developerTools ?? this.developerTools;
     this.developmentChecks = developmentChecks ?? this.developmentChecks;
     this.mcpEnabled = mcpEnabled ?? this.mcpEnabled;
@@ -208,8 +201,6 @@ class AiSettings extends ChangeNotifier {
           'warmUpModels': this.warmUpModels,
           'templateId': this.templateId,
           'topBar': this.topBar,
-          'railLabels': this.railLabels,
-          'commitmentsRail': this.commitmentsRail,
           'developerTools': this.developerTools,
           'developmentChecks': this.developmentChecks,
           'mcpEnabled': this.mcpEnabled,

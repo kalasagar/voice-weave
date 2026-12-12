@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.1
+
+### Removed
+- Focus detection in notification telemetry (it read a system file for little value). When a banner is missing, check Focus in System Settings.
+- The unused shared commitments rail and the two settings that controlled it.
+- The audit and re-transcribe launch hooks now run only in developer builds.
+
 ## 2.5.0
 
 ### Added

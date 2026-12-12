@@ -196,7 +196,9 @@ class _MainAppState extends State<MainApp> {
     _syncDeveloper();
     unawaited(_openWorkspace());
     unawaited(
-      McpHost.readAppVersion().then((v) => Telemetry.instance.start(version: v)),
+      McpHost.readAppVersion().then(
+        (v) => Telemetry.instance.start(version: v),
+      ),
     );
     _lifecycle = AppLifecycleListener(
       onExitRequested: () async {
@@ -215,9 +217,7 @@ class _MainAppState extends State<MainApp> {
     _quitRecorded = true;
     Telemetry.instance.event(
       'app.quit',
-      counts: {
-        'recording': _meetingCapture?.state.isActive == true ? 1 : 0,
-      },
+      counts: {'recording': _meetingCapture?.state.isActive == true ? 1 : 0},
     );
   }
 
@@ -772,10 +772,6 @@ class _MainAppState extends State<MainApp> {
                 switch (parts[1]) {
                   case 'topBar':
                     await st.update(topBar: parts[2]);
-                  case 'railLabels':
-                    await st.update(railLabels: parts[2] == 'true');
-                  case 'commitmentsRail':
-                    await st.update(commitmentsRail: parts[2] == 'true');
                 }
               }
             case 'detect':
