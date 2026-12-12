@@ -845,6 +845,37 @@ class _MainAppState extends State<MainApp> {
                     .item
                     .id,
               ], true);
+            case 'notify':
+              // Debug only: posts the Summary-ready macOS notification.
+              await _detection?.postSummaryNotification(
+                'Voice Weave',
+                _autopilotSummaryLine(_autopilot!),
+              );
+            case 'dedupe':
+              // Throwaway database only: merges duplicate proposed commitments.
+              {
+                final n = await MeetingAutopilot.mergeExistingDuplicates(
+                  _store!,
+                );
+                await _commitmentsBoard?.load();
+                File('/tmp/vw-dedupe.txt').writeAsStringSync('merged=$n\n');
+              }
+            case 'autorun':
+              // Throwaway database only: the automatic post-meeting run.
+              {
+                final m = _memory!.meetings[int.parse(parts[1])];
+                await _autopilot!.run(
+                  meetingId: m.id,
+                  title: m.title,
+                  startedAt: m.startedAt,
+                );
+              }
+            case 'tplinfo':
+              File('/tmp/vw-tpl.txt').writeAsStringSync(
+                'template=${_autopilot!.lastTemplateName} auto=${_autopilot!.lastTemplateAutoPicked} '
+                'merged=${_autopilot!.lastMergedCount} commitments=${_autopilot!.lastCommitmentCount} '
+                'status=${_autopilot!.status.stage} ${_autopilot!.status.message}\n',
+              );
             case 'focustab':
               debugFocusTab.value = int.parse(parts[1]);
             case 'importvaani':

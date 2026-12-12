@@ -53,8 +53,24 @@ String? commitmentOwner(String text) {
         r'^([A-Z][\w.\-]*)(?:\s+[A-Z][\w.\-]*)?\s+(?:will|to|should|needs? to)\s',
       ).firstMatch(t) ??
       RegExp(r'^([A-Z][\w.\-]*)(?:\s+[A-Z][\w.\-]*)?:\s').firstMatch(t);
-  return m?.group(1)?.toLowerCase();
+  final name = m?.group(1)?.toLowerCase();
+  // Speaker labels and pronouns are not people: they must not keep two
+  // statements of the same task apart.
+  return name == null || _notPeople.contains(name) ? null : name;
 }
+
+const _notPeople = <String>{
+  'speaker',
+  'you',
+  'them',
+  'someone',
+  'somebody',
+  'unknown',
+  'everyone',
+  'we',
+  'i',
+  'they',
+};
 
 /// Lowercased content words of [text]: punctuation and stopwords removed, and
 /// a leading "Owner:" / "Owner will" prefix dropped so the same task assigned
@@ -91,5 +107,7 @@ bool commitmentsMatch(String a, String b, {double threshold = 0.7}) {
   final shorter = ta.length <= tb.length ? ta : tb;
   final longer = identical(shorter, ta) ? tb : ta;
   // Require 3+ tokens so a single common word cannot swallow a long task.
-  return shorter.length >= 3 && longer.containsAll(shorter);
+  // With the same named owner two shared words are enough evidence.
+  final sameOwner = oa != null && oa == ob;
+  return shorter.length >= (sameOwner ? 2 : 3) && longer.containsAll(shorter);
 }
