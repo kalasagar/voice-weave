@@ -71,7 +71,7 @@ class McpPickedMeeting {
   final bool notes;
 }
 
-/// The last Focus selection. Context for get_selection, never a limit.
+/// The last Focus selection. Context for VoiceWeaveGetSelection, never a limit.
 class McpSelection {
   McpSelection({
     required this.commitments,
@@ -223,8 +223,8 @@ class McpData {
     final key = '${id ?? ''}'.trim();
     if (key.isEmpty) {
       throw McpToolError(
-        'meeting_id is missing. Get one from list_meetings, search or '
-        'get_digest.',
+        'meeting_id is missing. Get one from VoiceWeaveListMeetings, VoiceWeaveSearch or '
+        'VoiceWeaveGetDigest.',
       );
     }
     var snap = await snapshot();
@@ -235,8 +235,8 @@ class McpData {
     }
     if (m == null) {
       throw McpToolError(
-        'No meeting has the id "$key". Ids come from list_meetings, search '
-        'or get_digest; copy one exactly.',
+        'No meeting has the id "$key". Ids come from VoiceWeaveListMeetings, VoiceWeaveSearch '
+        'or VoiceWeaveGetDigest; copy one exactly.',
       );
     }
     return m;

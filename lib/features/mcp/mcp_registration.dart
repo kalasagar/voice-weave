@@ -2,10 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'mcp_host.dart';
+import 'mcp_tool_defs.dart';
 
 /// How the Copilot CLI's own config refers to this server.
 enum McpRegistration {
-  /// No `voiceweave` entry.
+  /// No `VoiceWeave` entry.
   none,
 
   /// Points at the bundled shim and the stable socket.
@@ -14,6 +15,10 @@ enum McpRegistration {
   /// Points at the shim and the socket name earlier releases used. Works,
   /// but Add to Copilot again to move to the stable name.
   legacySocket,
+
+  /// Registered under the lowercase `voiceweave` name used before 2.4.0;
+  /// its tool names are out of date. Add to Copilot again to replace it.
+  legacyName,
 
   /// An entry exists but runs a different command or socket.
   outdated,
@@ -33,8 +38,12 @@ Future<McpRegistration> readMcpRegistration() async {
     if (!await file.exists()) return McpRegistration.none;
     final raw = jsonDecode(await file.readAsString());
     final servers = raw is Map ? raw['mcpServers'] : null;
-    final entry = servers is Map ? servers['voiceweave'] : null;
-    if (entry is! Map) return McpRegistration.none;
+    final entry = servers is Map ? servers[mcpServerName] : null;
+    if (entry is! Map) {
+      return servers is Map && servers['voiceweave'] is Map
+          ? McpRegistration.legacyName
+          : McpRegistration.none;
+    }
     final reg = await McpHost.instance.registration();
     if (entry['command'] != reg.command) return McpRegistration.outdated;
     final args = entry['args'];

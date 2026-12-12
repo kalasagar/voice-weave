@@ -11,7 +11,7 @@ import 'mcp_views.dart';
 
 const _finished = {'done', 'dropped'};
 
-/// What this server cannot do. Shown by status; kept in one place so the
+/// What this server cannot do. Shown by VoiceWeaveGetStatus; kept in one place so the
 /// answer never contradicts the tool list.
 const mcpCannotDo = [
   'Read or return audio.',
@@ -63,47 +63,47 @@ class McpReadTools {
   final McpData d;
   final McpSelection? Function() selection;
 
-  /// A line about the last write or summary job, for status.
+  /// A line about the last write or summary job, for VoiceWeaveGetStatus.
   final String? Function() lastNote;
 
   bool handles(String name) => const {
-    'status',
-    'list_meetings',
-    'get_meeting',
-    'get_summary',
-    'get_transcript',
-    'search',
-    'list_commitments',
-    'get_commitment',
-    'list_people',
-    'get_digest',
-    'get_live_recording',
-    'list_dictations',
-    'get_dictation',
-    'list_templates',
-    'list_vocabulary',
-    'get_selection',
+    'VoiceWeaveGetStatus',
+    'VoiceWeaveListMeetings',
+    'VoiceWeaveGetMeeting',
+    'VoiceWeaveGetSummary',
+    'VoiceWeaveGetTranscript',
+    'VoiceWeaveSearch',
+    'VoiceWeaveListCommitments',
+    'VoiceWeaveGetCommitment',
+    'VoiceWeaveListPeople',
+    'VoiceWeaveGetDigest',
+    'VoiceWeaveGetLiveRecording',
+    'VoiceWeaveListDictations',
+    'VoiceWeaveGetDictation',
+    'VoiceWeaveListTemplates',
+    'VoiceWeaveListVocabulary',
+    'VoiceWeaveGetSelection',
   }.contains(name);
 
   Future<String> call(String name, Map<String, Object?> a) async {
     try {
       return switch (name) {
-        'status' => await _status(),
-        'list_meetings' => await _listMeetings(a),
-        'get_meeting' => await _getMeeting(a),
-        'get_summary' => await _getSummary(a),
-        'get_transcript' => await _getTranscript(a),
-        'search' => await _search(a),
-        'list_commitments' => await _listCommitments(a),
-        'get_commitment' => await _getCommitment(a),
-        'list_people' => await _listPeople(a),
-        'get_digest' => await _digest(a),
-        'get_live_recording' => await _live(),
-        'list_dictations' => await _listDictations(a),
-        'get_dictation' => await _getDictation(a),
-        'list_templates' => _templates(),
-        'list_vocabulary' => await _vocabulary(a),
-        'get_selection' => await _selection(),
+        'VoiceWeaveGetStatus' => await _status(),
+        'VoiceWeaveListMeetings' => await _listMeetings(a),
+        'VoiceWeaveGetMeeting' => await _getMeeting(a),
+        'VoiceWeaveGetSummary' => await _getSummary(a),
+        'VoiceWeaveGetTranscript' => await _getTranscript(a),
+        'VoiceWeaveSearch' => await _search(a),
+        'VoiceWeaveListCommitments' => await _listCommitments(a),
+        'VoiceWeaveGetCommitment' => await _getCommitment(a),
+        'VoiceWeaveListPeople' => await _listPeople(a),
+        'VoiceWeaveGetDigest' => await _digest(a),
+        'VoiceWeaveGetLiveRecording' => await _live(),
+        'VoiceWeaveListDictations' => await _listDictations(a),
+        'VoiceWeaveGetDictation' => await _getDictation(a),
+        'VoiceWeaveListTemplates' => _templates(),
+        'VoiceWeaveListVocabulary' => await _vocabulary(a),
+        'VoiceWeaveGetSelection' => await _selection(),
         _ => throw McpToolError('Voice Weave has no read tool "$name".'),
       };
     } on StorageFailure catch (e) {
@@ -336,7 +336,7 @@ class McpReadTools {
     if (want('summary')) {
       out.writeln(
         parts.summaries.isEmpty
-            ? '\n## Summary\n(No summary yet. request_summary can queue one.)'
+            ? '\n## Summary\n(No summary yet. VoiceWeaveRequestSummary can queue one.)'
             : '\n## Summary (${parts.summaries.last.template ?? 'template unknown'}, '
                   '${parts.summaries.last.stamp ?? 'time unknown'})\n'
                   '${parts.summaries.last.body}',
@@ -357,7 +357,7 @@ class McpReadTools {
     final parts = parseNotes(await d.notes(m.id));
     if (parts.summaries.isEmpty) {
       throw McpToolError(
-        'The meeting "${m.title}" has no summary yet. Call request_summary '
+        'The meeting "${m.title}" has no summary yet. Call VoiceWeaveRequestSummary '
         'to have the app write one, then check again in a few minutes.',
       );
     }
@@ -392,7 +392,7 @@ class McpReadTools {
     if (segs.isEmpty) {
       throw McpToolError(
         'The meeting "${m.title}" has no transcript text (it may be empty, '
-        'or not transcribed yet). get_meeting shows its status.',
+        'or not transcribed yet). VoiceWeaveGetMeeting shows its status.',
       );
     }
     var start = 0;
@@ -767,7 +767,7 @@ class McpReadTools {
     }
     if (c == null) {
       throw McpToolError(
-        'No commitment has the id "$id". Ids come from list_commitments; '
+        'No commitment has the id "$id". Ids come from VoiceWeaveListCommitments; '
         'copy one exactly.',
       );
     }
@@ -996,7 +996,7 @@ class McpReadTools {
         'recording': false,
         'phase': capture?.state.phase.name ?? 'unavailable',
         'note': 'No recording is running. Finished meetings are in '
-            'list_meetings.',
+            'VoiceWeaveListMeetings.',
       });
     }
     final id = capture.state.meetingId;
@@ -1092,7 +1092,7 @@ class McpReadTools {
           });
     } on StorageFailure {
       throw McpToolError(
-        'No dictation has the id "$id". Ids come from list_dictations; '
+        'No dictation has the id "$id". Ids come from VoiceWeaveListDictations; '
         'copy one exactly.',
       );
     }
@@ -1159,7 +1159,7 @@ class McpReadTools {
         'note':
             'Nothing has been selected since Voice Weave started. The user '
             'did not open this session from the Focus screen, so there is '
-            'no pre-chosen context. Use get_digest or list_commitments to '
+            'no pre-chosen context. Use VoiceWeaveGetDigest or VoiceWeaveListCommitments to '
             'see what is open.',
       });
     }
@@ -1198,8 +1198,8 @@ class McpReadTools {
               },
           ],
           'note':
-              'Context only. Read the ticked material with get_meeting, '
-              'get_summary and get_transcript as needed; you may read '
+              'Context only. Read the ticked material with VoiceWeaveGetMeeting, '
+              'VoiceWeaveGetSummary and VoiceWeaveGetTranscript as needed; you may read '
               'anything else in Voice Weave too.',
         });
   }

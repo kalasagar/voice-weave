@@ -1300,7 +1300,7 @@ class _McpServerRow extends StatelessWidget {
   );
 }
 
-/// What Copilot's config says about the `voiceweave` server, and buttons to
+/// What Copilot's config says about the `VoiceWeave` server, and buttons to
 /// add or remove it with the Copilot CLI.
 class _McpRegistrationRow extends StatefulWidget {
   const _McpRegistrationRow();
@@ -1335,7 +1335,10 @@ class _McpRegistrationRowState extends State<_McpRegistrationRow> {
       final reg = await McpHost.instance.registration();
       // An older or different entry has to go first; adding over it fails.
       if (add && _registered != McpRegistration.none) {
-        await Process.run(copilot, ['mcp', 'remove', reg.name]);
+        final stale = _registered == McpRegistration.legacyName
+            ? 'voiceweave'
+            : reg.name;
+        await Process.run(copilot, ['mcp', 'remove', stale]);
       }
       final result = await Process.run(copilot, [
         'mcp',
@@ -1381,6 +1384,12 @@ class _McpRegistrationRowState extends State<_McpRegistrationRow> {
         'Update',
         true,
       ),
+      McpRegistration.legacyName => (
+        'Added under the old name "voiceweave", so its tools are out of date. '
+            'Add it again to switch to "VoiceWeave".',
+        'Add to Copilot',
+        true,
+      ),
       McpRegistration.outdated => (
         'Added, but it points at a different Voice Weave command or socket '
             'and will not connect. Update to fix it.',
@@ -1389,7 +1398,7 @@ class _McpRegistrationRowState extends State<_McpRegistrationRow> {
       ),
       McpRegistration.unreadable => (
         'Copilot\'s MCP config could not be read, so the state is unknown. '
-            'Adding rewrites the "voiceweave" entry.',
+            'Adding rewrites the "VoiceWeave" entry.',
         'Add to Copilot',
         true,
       ),

@@ -65,7 +65,7 @@ class McpHost {
     _write = McpWriteTools(services, data, (n) => _lastNote = n);
   }
 
-  /// Records what the user pointed a new Copilot session at, so get_selection
+  /// Records what the user pointed a new Copilot session at, so VoiceWeaveGetSelection
   /// can report it. Context only: it never limits what the tools return.
   void setSelection(McpSelection selection) => _selection = selection;
 
@@ -266,7 +266,7 @@ class McpHost {
       final ids = [
         for (final k in const ['meeting_id', 'id'])
           if (args[k] != null && '${args[k]}'.length <= 64) '$k=${args[k]}',
-        if (tool == 'set_commitment_status' && args['status'] != null)
+        if (tool == 'VoiceWeaveSetCommitmentStatus' && args['status'] != null)
           'status=${args['status']}',
       ].join(' ');
       file.writeAsStringSync(
@@ -282,7 +282,7 @@ class McpHost {
 
   // --------------------------------------------------------- registration
 
-  /// The exact pieces of `copilot mcp add voiceweave -- <command> <args>`.
+  /// The exact pieces of `copilot mcp add VoiceWeave -- <command> <args>`.
   Future<({String name, String command, List<String> args})>
   registration() async => (
     name: mcpServerName,

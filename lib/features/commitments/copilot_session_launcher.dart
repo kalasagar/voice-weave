@@ -113,19 +113,19 @@ const defaultCopilotPrompt =
 
 /// What the first message says before the user's own prompt.
 const _sessionIntro =
-    'You have the voiceweave MCP tools, which read my Voice Weave meetings '
-    'and commitments. Call get_selection first: it lists the commitments I '
+    'You have the VoiceWeave MCP tools, which read my Voice Weave meetings '
+    'and commitments. Call VoiceWeaveGetSelection first: it lists the commitments I '
     'chose to work on and which meeting material (summary, transcript, '
-    'notes) I pointed you at. Read details with get_meeting, get_summary or '
-    'get_transcript only as you need them. Then follow my request below. If '
-    'the voiceweave tools are not available, tell me; Voice Weave has to be '
+    'notes) I pointed you at. Read details with VoiceWeaveGetMeeting, VoiceWeaveGetSummary or '
+    'VoiceWeaveGetTranscript only as you need them. Then follow my request below. If '
+    'the VoiceWeave tools are not available, tell me; Voice Weave has to be '
     'running.';
 
 /// Opens an interactive GitHub Copilot CLI session in Terminal. Nothing from
 /// the meetings is copied to disk: the session folder holds only `.mcp.json`
 /// (pointing at the app-wide server socket), the first message and the start
 /// script. The commitments and the material the user ticked are published as
-/// the server's get_selection context, and Copilot reads the rest through the
+/// the server's VoiceWeaveGetSelection context, and Copilot reads the rest through the
 /// MCP tools.
 ///
 /// The session is started by opening a `.command` script, so no Automation

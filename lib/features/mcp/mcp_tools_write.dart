@@ -16,7 +16,7 @@ class McpWriteTools {
   final McpServices s;
   final McpData d;
 
-  /// Records a content-free line about the last change, for status.
+  /// Records a content-free line about the last change, for VoiceWeaveGetStatus.
   final void Function(String) note;
 
   static const _statuses = {'open', 'mine', 'followup', 'done', 'dropped'};
@@ -28,19 +28,19 @@ class McpWriteTools {
   static final _random = Random.secure();
 
   bool handles(String name) => const {
-    'propose_commitment',
-    'set_commitment_status',
-    'add_note',
-    'request_summary',
+    'VoiceWeaveProposeCommitment',
+    'VoiceWeaveSetCommitmentStatus',
+    'VoiceWeaveAddNote',
+    'VoiceWeaveRequestSummary',
   }.contains(name);
 
   Future<String> call(String name, Map<String, Object?> a) async {
     try {
       return switch (name) {
-        'propose_commitment' => await _propose(a),
-        'set_commitment_status' => await _setStatus(a),
-        'add_note' => await _addNote(a),
-        'request_summary' => await _requestSummary(a),
+        'VoiceWeaveProposeCommitment' => await _propose(a),
+        'VoiceWeaveSetCommitmentStatus' => await _setStatus(a),
+        'VoiceWeaveAddNote' => await _addNote(a),
+        'VoiceWeaveRequestSummary' => await _requestSummary(a),
         _ => throw McpToolError('Voice Weave has no write tool "$name".'),
       };
     } on StorageFailure catch (e) {
@@ -68,7 +68,7 @@ class McpWriteTools {
     if (quote.isEmpty) {
       throw McpToolError(
         'quote is required: copy the exact words from the transcript '
-        'line (see get_transcript or search).',
+        'line (see VoiceWeaveGetTranscript or VoiceWeaveSearch).',
       );
     }
     if (owner.length > 80) {
@@ -99,13 +99,13 @@ class McpWriteTools {
         throw McpToolError(
           'There is no line ${a['line']} in that transcript (it has '
           '${segs.length} lines, counted from 0). Use a line from '
-          'get_transcript, or omit line.',
+          'VoiceWeaveGetTranscript, or omit line.',
         );
       }
       if (!segs[line].text.contains(quote)) {
         throw McpToolError(
           'That quote is not word for word in line $line, so nothing was '
-          'proposed. Copy it exactly from get_transcript. A quote must sit '
+          'proposed. Copy it exactly from VoiceWeaveGetTranscript. A quote must sit '
           'inside one line.',
         );
       }
@@ -115,7 +115,7 @@ class McpWriteTools {
         throw McpToolError(
           'That quote is not word for word in any single line of the '
           'transcript, so nothing was proposed. Copy it exactly from '
-          'get_transcript; a quote must sit inside one line.',
+          'VoiceWeaveGetTranscript; a quote must sit inside one line.',
         );
       }
       line = i;
@@ -127,7 +127,7 @@ class McpWriteTools {
         throw McpToolError(
           'This meeting already has that commitment (id ${c.item.id}, status '
           '${c.item.status}), so nothing was added. Use '
-          'set_commitment_status to change it.',
+          'VoiceWeaveSetCommitmentStatus to change it.',
         );
       }
     }
@@ -167,12 +167,12 @@ class McpWriteTools {
       _proposals.remove(now);
       throw McpToolError(
         'The commitment could not be saved. It may exist without its '
-        'source; check list_commitments with status proposed for meeting '
+        'source; check VoiceWeaveListCommitments with status proposed for meeting '
         '${m.id} before trying again.',
       );
     }
     d.invalidate();
-    note('propose_commitment at ${isoLocal(DateTime.now())}');
+    note('VoiceWeaveProposeCommitment at ${isoLocal(DateTime.now())}');
     unawaited(s.onChanged());
     return objectJson({
       'proposed': true,
@@ -203,7 +203,7 @@ class McpWriteTools {
       }
       if (row == null) {
         throw McpToolError(
-          'No commitment has the id "$id". Ids come from list_commitments; '
+          'No commitment has the id "$id". Ids come from VoiceWeaveListCommitments; '
           'copy one exactly.',
         );
       }
@@ -234,12 +234,12 @@ class McpWriteTools {
         }
         throw McpToolError(
           'The commitment changed in the app while this call ran, so '
-          'nothing was changed. Read it again with get_commitment and '
+          'nothing was changed. Read it again with VoiceWeaveGetCommitment and '
           'retry if you still want the change.',
         );
       }
       d.invalidate();
-      note('set_commitment_status at ${isoLocal(DateTime.now())}');
+      note('VoiceWeaveSetCommitmentStatus at ${isoLocal(DateTime.now())}');
       unawaited(s.onChanged());
       return objectJson({
         'changed': true,
@@ -247,7 +247,7 @@ class McpWriteTools {
         'previous_status': item.status,
         'status': status,
         'undo':
-            'Call set_commitment_status with status "${item.status == 'proposed' ? 'open' : item.status}"'
+            'Call VoiceWeaveSetCommitmentStatus with status "${item.status == 'proposed' ? 'open' : item.status}"'
             '${item.status == 'proposed' ? ' (a proposed item cannot be restored to proposed)' : ''}.',
       });
     }
@@ -262,7 +262,7 @@ class McpWriteTools {
     }
     if (text.length > _maxNoteChars) {
       throw McpToolError(
-        'text is too long for one note. Split it into several add_note '
+        'text is too long for one note. Split it into several VoiceWeaveAddNote '
         'calls.',
       );
     }
@@ -284,11 +284,11 @@ class McpWriteTools {
     } on StorageFailure {
       throw McpToolError(
         'The notes changed while this call ran, so nothing was appended. '
-        'Try add_note again.',
+        'Try VoiceWeaveAddNote again.',
       );
     }
     d.invalidate();
-    note('add_note at ${isoLocal(DateTime.now())}');
+    note('VoiceWeaveAddNote at ${isoLocal(DateTime.now())}');
     unawaited(s.onChanged());
     return objectJson({
       'added': true,
@@ -312,7 +312,7 @@ class McpWriteTools {
     if (autopilot.isBusy) {
       throw McpToolError(
         'A summary job is already running (${autopilot.status.stage.name}). '
-        'Only one runs at a time; check status and call again when '
+        'Only one runs at a time; check VoiceWeaveGetStatus and call again when '
         'summary_job.busy is false. Nothing was queued.',
       );
     }
@@ -320,7 +320,7 @@ class McpWriteTools {
     if (!stats.hasTranscript) {
       throw McpToolError(
         '"${m.title}" has no transcript text to summarize, so nothing was '
-        'queued. get_meeting shows its status.',
+        'queued. VoiceWeaveGetMeeting shows its status.',
       );
     }
     final wanted = '${a['template_id'] ?? ''}'.trim();
@@ -329,7 +329,7 @@ class McpWriteTools {
       final found = settings.templates.where((t) => t.id == wanted);
       if (found.isEmpty) {
         throw McpToolError(
-          'No template has the id "$wanted". Ids come from list_templates.',
+          'No template has the id "$wanted". Ids come from VoiceWeaveListTemplates.',
         );
       }
       template = found.first;
@@ -347,14 +347,14 @@ class McpWriteTools {
             await s.onChanged();
           }),
     );
-    note('request_summary at ${isoLocal(DateTime.now())}');
+    note('VoiceWeaveRequestSummary at ${isoLocal(DateTime.now())}');
     return objectJson({
       'queued': true,
       'meeting_id': m.id,
       'template': template.name,
       'next':
-          'The summary job runs in the app. Check status (summary_job) or '
-          'call get_summary in a few minutes. If it fails, status shows the '
+          'The summary job runs in the app. Check VoiceWeaveGetStatus (summary_job) or '
+          'call VoiceWeaveGetSummary in a few minutes. If it fails, VoiceWeaveGetStatus shows the '
           'reason.',
     });
   }
