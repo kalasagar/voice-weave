@@ -6,7 +6,6 @@ import '../features/queue/processing_queue.dart';
 import '../features/automation/meeting_autopilot.dart';
 import '../ui_kit/ds.dart';
 import '../ui_kit/recording_terms.dart';
-import '../features/personalization/personalization_controller.dart';
 
 /// Dictation: how to start it, where it is in the pipeline, and the last ten
 /// results with a visible Copy.

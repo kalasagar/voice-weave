@@ -23,7 +23,6 @@ import 'inbox_page.dart';
 import 'keyboard_page.dart';
 import 'meetings_page.dart';
 import 'prepare_page.dart';
-import 'triage_list.dart';
 import 'vocabulary_page.dart';
 
 /// Voice Weave's window: a slim icon rail, a top bar with search, the page,
@@ -40,6 +39,7 @@ class StackApp extends StatefulWidget {
 
 class _StackAppState extends State<StackApp> {
   String _page = 'focus';
+  CommitmentFilter _commitFilter = CommitmentFilter.all;
   bool _stylesLoaded = false;
 
   AppServices get s => widget.services;
@@ -91,15 +91,6 @@ class _StackAppState extends State<StackApp> {
     setState(() => _page = 'meetings');
   }
 
-  void _showStage(Stage stage) => setState(
-    () => _page = switch (stage) {
-      Stage.mine => 'mine',
-      Stage.followUp => 'followup',
-      Stage.rejected => 'rejected',
-      Stage.review => 'inbox',
-    },
-  );
-
   /// ⌘K: the command palette.
   void _focusSearch() {
     final rec = s.capture.state.isActive;
@@ -112,7 +103,7 @@ class _StackAppState extends State<StackApp> {
       actions: [
         go('Go to Inbox', Icons.inbox_outlined, 'inbox'),
         go('Go to Focus', Icons.center_focus_strong_outlined, 'focus'),
-        go('Go to All commitments', Icons.checklist, 'all'),
+        go('Go to Commitments', Icons.checklist, 'all'),
         go('Go to Meetings', Icons.groups_outlined, 'meetings'),
         go('Go to Dictation', Icons.mic_none, 'dictate'),
         go('Go to Vocabulary', Icons.menu_book_outlined, 'vocab'),
@@ -189,13 +180,14 @@ class _StackAppState extends State<StackApp> {
       Widget item(String id, IconData icon, String label, {int badge = 0}) {
         final on =
             _page == id ||
-            (id == 'focus' && const {'mine', 'followup'}.contains(_page)) ||
-            (id == 'inbox' && _page == 'rejected') ||
             (id == 'meetings' && _page == 'search') ||
             (id == 'dictate' && (_page == 'keys' || _page == 'dictations'));
         return InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () => setState(() => _page = id),
+          onTap: () => setState(() {
+            if (id == 'all') _commitFilter = CommitmentFilter.all;
+            _page = id;
+          }),
           child: Container(
             width: 64,
             padding: const EdgeInsets.symmetric(vertical: 7),
@@ -286,7 +278,7 @@ class _StackAppState extends State<StackApp> {
               'Focus',
               badge: focusCount,
             ),
-            item('all', Icons.checklist, 'All'),
+            item('all', Icons.checklist, 'Commitments'),
             Container(
               width: 36,
               height: 1,
@@ -330,10 +322,7 @@ class _StackAppState extends State<StackApp> {
   String get _title => switch (_page) {
     'focus' => 'Focus',
     'inbox' => 'Inbox',
-    'all' => 'All commitments',
-    'mine' => 'Mine',
-    'followup' => 'Follow up',
-    'rejected' => 'Rejected',
+    'all' => 'Commitments',
     'meetings' || 'search' => 'Meetings',
     'dictate' || 'dictations' => 'Dictation',
     'keys' => 'Keyboard',
@@ -345,7 +334,7 @@ class _StackAppState extends State<StackApp> {
   String? get _subtitle => switch (_page) {
     'inbox' => 'Auto-triaged. Change only what is wrong.',
     'focus' => 'Act on what is yours or waiting',
-    'all' => 'Every commitment, searchable',
+    'all' => 'Every commitment, by stage, searchable',
     'meetings' => 'Recordings, notes and summaries',
     'search' => 'Results across your meetings',
     'dictate' => 'Speak anywhere, text appears',
@@ -567,13 +556,12 @@ class _StackAppState extends State<StackApp> {
           onReview: () => setState(() => _page = 'inbox'),
         );
       case 'all':
-        return AllCommitmentsPage(services: s, onOpenSource: _openSource);
-      case 'mine':
-        return _listPage(Stage.mine);
-      case 'followup':
-        return _listPage(Stage.followUp);
-      case 'rejected':
-        return _listPage(Stage.rejected);
+        return AllCommitmentsPage(
+          key: ValueKey(_commitFilter),
+          services: s,
+          onOpenSource: _openSource,
+          initialFilter: _commitFilter,
+        );
       case 'meetings':
         return MeetingsPage(services: s);
       case 'search':
@@ -611,40 +599,13 @@ class _StackAppState extends State<StackApp> {
         return InboxPage(
           services: s,
           onOpenSource: _openSource,
-          onShowRejected: () => setState(() => _page = 'rejected'),
+          onShowRejected: () => setState(() {
+            _commitFilter = CommitmentFilter.rejected;
+            _page = 'all';
+          }),
         );
     }
   }
-
-  Widget _listPage(Stage stage) => Column(
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 12, 0),
-        child: Row(
-          children: [
-            IconButton(
-              icon: const Icon(Icons.arrow_back, size: 18),
-              onPressed: () => setState(
-                () => _page = stage == Stage.rejected ? 'inbox' : 'focus',
-              ),
-            ),
-            Text(
-              switch (stage) {
-                Stage.mine => 'Mine',
-                Stage.followUp => 'Follow up',
-                Stage.rejected => 'Rejected',
-                Stage.review => 'Inbox',
-              },
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-            ),
-          ],
-        ),
-      ),
-      Expanded(
-        child: TriageList(services: s, stage: stage, onOpenSource: _openSource),
-      ),
-    ],
-  );
 
   Widget _searchResults() => ListenableBuilder(
     listenable: s.memory,

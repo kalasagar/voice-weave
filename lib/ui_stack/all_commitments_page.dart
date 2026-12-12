@@ -6,27 +6,28 @@ import '../core_app/commitments_board.dart';
 import '../ui_kit/ds.dart';
 import 'inbox_page.dart';
 
-enum _Filter { all, review, mine, followUp, done, rejected }
+/// Which commitments the page lists.
+enum CommitmentFilter { all, review, mine, followUp, done, rejected }
 
 enum _Group { meeting, person }
 
-extension on _Filter {
+extension on CommitmentFilter {
   String get label => switch (this) {
-    _Filter.all => 'All',
-    _Filter.review => 'To review',
-    _Filter.mine => 'Mine',
-    _Filter.followUp => 'Follow up',
-    _Filter.done => 'Done',
-    _Filter.rejected => 'Rejected',
+    CommitmentFilter.all => 'All',
+    CommitmentFilter.review => 'To review',
+    CommitmentFilter.mine => 'Mine',
+    CommitmentFilter.followUp => 'Follow up',
+    CommitmentFilter.done => 'Done',
+    CommitmentFilter.rejected => 'Rejected',
   };
 
   bool matches(String status) => switch (this) {
-    _Filter.all => true,
-    _Filter.review => status == 'proposed' || status == 'open',
-    _Filter.mine => status == 'mine',
-    _Filter.followUp => status == 'followup',
-    _Filter.done => status == 'done',
-    _Filter.rejected => status == 'dropped',
+    CommitmentFilter.all => true,
+    CommitmentFilter.review => status == 'proposed' || status == 'open',
+    CommitmentFilter.mine => status == 'mine',
+    CommitmentFilter.followUp => status == 'followup',
+    CommitmentFilter.done => status == 'done',
+    CommitmentFilter.rejected => status == 'dropped',
   };
 }
 
@@ -69,10 +70,12 @@ class AllCommitmentsPage extends StatefulWidget {
     super.key,
     required this.services,
     required this.onOpenSource,
+    this.initialFilter = CommitmentFilter.all,
   });
 
   final AppServices services;
   final void Function(BoardItem) onOpenSource;
+  final CommitmentFilter initialFilter;
 
   @override
   State<AllCommitmentsPage> createState() => _AllCommitmentsPageState();
@@ -80,7 +83,7 @@ class AllCommitmentsPage extends StatefulWidget {
 
 class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
   final _query = TextEditingController();
-  _Filter _filter = _Filter.all;
+  late CommitmentFilter _filter = widget.initialFilter;
   _Group _group = _Group.meeting;
 
   /// Collapsed group keys; in memory so board reloads keep them.
@@ -126,7 +129,7 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
     ];
   }
 
-  int _count(_Filter f) =>
+  int _count(CommitmentFilter f) =>
       _board.items.where((e) => f.matches(e.item.status)).length;
 
   @override
@@ -340,7 +343,7 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final f in _Filter.values)
+        for (final f in CommitmentFilter.values)
           InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: () => setState(() => _filter = f),

@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../core/follow_up.dart';
 import '../core_app/app_services.dart';
 import '../core_app/toaster.dart';
 import '../storage/encrypted_meeting_store.dart';

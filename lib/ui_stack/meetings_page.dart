@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core_app/app_services.dart';
-import '../core/follow_up.dart';
 import '../core_app/commitments_board.dart';
 import '../core_app/debug_hooks.dart';
 import '../core_app/toaster.dart';
