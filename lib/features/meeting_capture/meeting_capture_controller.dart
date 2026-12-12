@@ -135,6 +135,13 @@ class MeetingCaptureController extends ChangeNotifier {
 
   static const _channel = MethodChannel('voiceweave/meeting');
   static const _controlTimeout = Duration(seconds: 35);
+
+  /// Rejoining the same call app within this long after a recording ended
+  /// continues that meeting instead of starting a second one (a call dropped
+  /// or ended by mistake and joined again).
+  static const _continueWindow = Duration(minutes: 15);
+  ({String id, String source, DateTime at})? _lastEnded;
+  bool _continuing = false;
   static const _storageCloseTimeout = Duration(seconds: 30);
 
   final EncryptedMeetingStore _store;
@@ -280,12 +287,21 @@ class MeetingCaptureController extends ChangeNotifier {
         micFormat = await _readFormat('micInputFormat');
       }
       final startedAt = DateTime.now();
-      meetingId = _newId();
-      await _store.createMeeting(
-        id: meetingId,
-        title: _titleOrDefault(meetingTitle),
-        startedAt: startedAt,
-      );
+      final prev = _lastEnded;
+      _continuing =
+          prev != null &&
+          prev.source == source.name &&
+          startedAt.difference(prev.at) < _continueWindow;
+      if (_continuing) {
+        meetingId = prev!.id;
+      } else {
+        meetingId = _newId();
+        await _store.createMeeting(
+          id: meetingId,
+          title: _titleOrDefault(meetingTitle),
+          startedAt: startedAt,
+        );
+      }
       final sourceAsset = await _store.createAudioAsset(
         meetingId: meetingId,
         sourceKind: AudioSourceKind.selectedProcessOutput,
@@ -362,7 +378,9 @@ class MeetingCaptureController extends ChangeNotifier {
           meetingId: meetingId,
           sourceAssetId: sourceAssetId,
           micAssetId: micAssetId,
-          message: null,
+          message: _continuing
+              ? 'Continuing your earlier recording of this call.'
+              : null,
         ),
       );
       return true;
@@ -479,6 +497,11 @@ class MeetingCaptureController extends ChangeNotifier {
           !heardNothing &&
           stoppingMeetingId != null &&
           !_finishedController.isClosed) {
+        _lastEnded = (
+          id: stoppingMeetingId,
+          source: _state.selectedSource?.name ?? '',
+          at: DateTime.now(),
+        );
         _finishedController.add(stoppingMeetingId);
       }
       _emit(

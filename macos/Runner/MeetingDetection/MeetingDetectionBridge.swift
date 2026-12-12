@@ -18,12 +18,13 @@ import UserNotifications
 final class MeetingDetectionBridge: NSObject {
   private static let pollInterval: TimeInterval = 3
   private static let rearmGap: TimeInterval = 10
-  /// Silence from the recorded call app before the call counts as over. Kept
-  /// long on purpose: a short gap (it was 30 s) ended calls during quiet
-  /// moments and the next sound started a second meeting. Quitting the app
-  /// ends the call at once; so does Stop.
-  private static let endGap: TimeInterval = 600
-  private static let browserEndGap: TimeInterval = 600
+  /// Silence from the recorded call app before the call counts as over. Three
+  /// minutes: long enough to ride out quiet moments (it was 30 s, which split
+  /// calls), short enough to end a finished call. Rejoining within 15 minutes
+  /// continues the same meeting. Quitting the app or pressing Stop ends it at
+  /// once.
+  private static let endGap: TimeInterval = 180
+  private static let browserEndGap: TimeInterval = 180
 
   /// Bundle identifiers of apps whose running audio (input or output) counts
   /// as a meeting, independent of what kind of audio it is.
@@ -50,6 +51,8 @@ final class MeetingDetectionBridge: NSObject {
 
   private static let notificationCategoryId = "voiceweave.meetingDetected"
   private static let recordActionId = "voiceweave.meetingDetected.record"
+  private static let summaryCategoryId = "voiceweave.summaryReady"
+  private static let reviewActionId = "voiceweave.summaryReady.review"
   private static let alwaysActionId = "voiceweave.meetingDetected.always"
   private static let notNowActionId = "voiceweave.meetingDetected.notNow"
 
@@ -136,6 +139,11 @@ final class MeetingDetectionBridge: NSObject {
       } catch {
         reply(FlutterError(code: "login_item_failed", message: error.localizedDescription, details: nil))
       }
+    case "postSummaryNotification":
+      // "Summary ready" after a meeting, with a Review button that opens the Inbox.
+      let args = call.arguments as? [String: String] ?? [:]
+      postSummaryNotification(title: args["title"] ?? "Summary ready", body: args["body"] ?? "")
+      reply(nil)
     case "notificationStatus":
       UNUserNotificationCenter.current().getNotificationSettings { settings in
         let name: String
@@ -338,7 +346,11 @@ final class MeetingDetectionBridge: NSObject {
     let category = UNNotificationCategory(
       identifier: Self.notificationCategoryId, actions: [record, always, notNow], intentIdentifiers: [], options: []
     )
-    UNUserNotificationCenter.current().setNotificationCategories([category])
+    let review = UNNotificationAction(identifier: Self.reviewActionId, title: "Review", options: [.foreground])
+    let summary = UNNotificationCategory(
+      identifier: Self.summaryCategoryId, actions: [review], intentIdentifiers: [], options: []
+    )
+    UNUserNotificationCenter.current().setNotificationCategories([category, summary])
     UNUserNotificationCenter.current().delegate = self
   }
 
@@ -347,6 +359,21 @@ final class MeetingDetectionBridge: NSObject {
     notificationAuthorizationRequested = true
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in
       // Denied or unavailable: the in-app "meetingDetected" event still fires.
+    }
+  }
+
+  private func postSummaryNotification(title: String, body: String) {
+    let center = UNUserNotificationCenter.current()
+    center.getNotificationSettings { settings in
+      guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+      let content = UNMutableNotificationContent()
+      content.title = title
+      content.body = body
+      content.categoryIdentifier = Self.summaryCategoryId
+      center.add(
+        UNNotificationRequest(
+          identifier: "voiceweave.summaryReady.\(UUID().uuidString)", content: content, trigger: nil),
+        withCompletionHandler: nil)
     }
   }
 
@@ -393,6 +420,10 @@ extension MeetingDetectionBridge: UNUserNotificationCenterDelegate {
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
     defer { completionHandler() }
+    if response.notification.request.content.categoryIdentifier == Self.summaryCategoryId {
+      DispatchQueue.main.async { [weak self] in self?.channel?.invokeMethod("reviewRequested", arguments: nil) }
+      return
+    }
     let always = response.actionIdentifier == Self.alwaysActionId
     guard response.actionIdentifier == Self.recordActionId || always
       || response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }

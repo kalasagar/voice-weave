@@ -154,6 +154,7 @@ class _MainAppState extends State<MainApp> {
   MeetingDetectionController? _detection;
   StreamSubscription<DetectedMeeting>? _recordRequestSub;
   StreamSubscription<int>? _endRequestSub;
+  StreamSubscription<void>? _reviewSub;
   MenuBarController? _menuBar;
   StreamSubscription<String>? _menuActionSub;
   StreamSubscription<DetectedMeeting>? _alwaysSub;
@@ -201,6 +202,7 @@ class _MainAppState extends State<MainApp> {
     unawaited(_finishedSub?.cancel());
     unawaited(_recordRequestSub?.cancel());
     unawaited(_endRequestSub?.cancel());
+    unawaited(_reviewSub?.cancel());
     unawaited(_menuActionSub?.cancel());
     unawaited(_alwaysSub?.cancel());
     unawaited(_autoSub?.cancel());
@@ -909,7 +911,12 @@ class _MainAppState extends State<MainApp> {
       // ends with a quoted template name and the user is already watching it.
       final message = autopilot.status.message ?? '';
       if (message.startsWith('"')) return;
-      _menuBar?.toast(_autopilotSummaryLine(autopilot));
+      final line = _autopilotSummaryLine(autopilot);
+      _menuBar?.toast(line);
+      unawaited(
+        _detection?.postSummaryNotification('Voice Weave', line) ??
+            Future.value(),
+      );
     } else if (stage == AutopilotStage.error) {
       _menuBar?.toast(autopilot.status.message ?? 'Something went wrong');
     }
@@ -1115,6 +1122,7 @@ class _MainAppState extends State<MainApp> {
         applyFloaterSetting();
         _meetingCapture!.addListener(_syncMenuBar);
         detection.addListener(_syncMenuBar);
+        _reviewSub = detection.reviewRequests.listen((_) => _openInbox());
         _endRequestSub = detection.endRequests.listen((_) {
           final capture = _meetingCapture;
           if (capture != null &&

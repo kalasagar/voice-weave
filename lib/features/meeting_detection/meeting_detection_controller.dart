@@ -51,6 +51,26 @@ class MeetingDetectionController extends ChangeNotifier {
 
   final _endRequests = StreamController<int>.broadcast();
 
+  final _reviewRequests = StreamController<void>.broadcast();
+
+  /// Emits when the user taps Review on a "Summary ready" notification.
+  Stream<void> get reviewRequests => _reviewRequests.stream;
+
+  /// Shows a macOS notification with a Review button. Best effort: when
+  /// notifications are off nothing is shown.
+  Future<void> postSummaryNotification(String title, String body) async {
+    try {
+      await _channel.invokeMethod<void>('postSummaryNotification', {
+        'title': title,
+        'body': body,
+      });
+    } on PlatformException {
+      // The in-app message still shows.
+    } on MissingPluginException {
+      // Native side not ready.
+    }
+  }
+
   /// Emits the pid of a recorded call whose audio has stopped, so the
   /// recording can end without a click.
   Stream<int> get endRequests => _endRequests.stream;
@@ -149,6 +169,9 @@ class MeetingDetectionController extends ChangeNotifier {
         final cleared = (call.arguments as Map<Object?, Object?>?)?['pid'];
         if (cleared is int && _pending?.pid == cleared) _expire();
         return null;
+      case 'reviewRequested':
+        if (!_disposed) _reviewRequests.add(null);
+        return null;
       case 'meetingEnded':
         final pid = (call.arguments as Map<Object?, Object?>?)?['pid'];
         if (pid is int && !_disposed) _endRequests.add(pid);
@@ -204,6 +227,7 @@ class MeetingDetectionController extends ChangeNotifier {
     _channel.setMethodCallHandler(null);
     unawaited(_recordRequests.close());
     unawaited(_endRequests.close());
+    unawaited(_reviewRequests.close());
     unawaited(_autoRequests.close());
     unawaited(_alwaysRequests.close());
     _disposed = true;
