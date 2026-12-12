@@ -1,4 +1,11 @@
 <p align="center">
+  <b>Project page:</b> <a href="https://scaling-couscous-zqq2q38.pages.github.io/">scaling-couscous-zqq2q38.pages.github.io</a>
+  &nbsp;&middot;&nbsp;
+  <b>Voice Weave landing page:</b> <a href="https://scaling-couscous-zqq2q38.pages.github.io/projects/voice-weave/">/projects/voice-weave/</a>
+  <br><sub>Both open behind a company sign-in.</sub>
+</p>
+
+<p align="center">
   <img src="assets/brand/banner.png" alt="Voice Weave: Conversations. Commitments. Action." width="760">
 </p>
 
@@ -15,6 +22,10 @@
   <img alt="Privacy" src="https://img.shields.io/badge/audio%20stays%20on%20your%20Mac-12D9C0">
   <img alt="Version" src="https://img.shields.io/badge/version-2.6.4-0F6B6B">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey">
+</p>
+
+<p align="center">
+  <img src="assets/walkthrough.gif" alt="A nine-step walkthrough: call rules, Inbox, Focus, Commitments, meeting Overview, Summary, Transcript, Dictation and Copilot" width="920">
 </p>
 
 <p align="center">
