@@ -12,7 +12,7 @@
 | G6 | Telemetry to see whether actions succeeded or failed, only for unverified features, local only | Done | ADR 003; `GetActivity`, `GetHealth` | Stages with "no data yet" need real use |
 | G7 | Notification flow works and the app takes focus directly | Done | Banner tapped, Inbox opened; `focus.bring_to_front` ok in mock | Off path untested |
 | G8 | Correct speaker labels on real calls (a real team call showed everyone as "You") | Fixed for the cases tested | Room fallback; five real calls re-run; one went to 4 speakers, one to 6 | Long calls not re-run; cause of the silent far-end track unknown |
-| G9 | Sign with the owner's own name, nothing LinkedIn-related | Partly | Local certificate has no name or employer; tracked files have no LinkedIn mentions | Developer ID needs the owner's team ID |
+| G9 | Sign with the owner's own name, nothing employer-related | Partly | Local certificate has no name or employer; tracked files carry no employer name | Developer ID needs the owner's team ID |
 | G10 | Update docs, then hand off | Done | This packet; `docs/ARCHITECTURE.md`; ADR 004 | |
 | G11 | In-app transcript and `GetTranscript` as easily readable speaker turns | **Unresolved**: the owner's answer was a correction ("I mean MCP name and tool names") | | Ask before building |
 
