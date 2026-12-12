@@ -4,10 +4,12 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import '../core_app/app_services.dart';
+import '../core_app/commitments_board.dart';
 import '../core_app/debug_hooks.dart';
 import 'ds.dart';
 import '../features/intelligence/meeting_summary_tab.dart';
 import 'meeting_delete.dart';
+import '../core_app/toaster.dart';
 import '../features/memory/transcript_page.dart';
 
 const _muted = Color(0xFF6B7780);
@@ -28,7 +30,7 @@ class MeetingDetail extends StatefulWidget {
 }
 
 class _MeetingDetailState extends State<MeetingDetail> {
-  int _tab = 0; // 0 Commitments, 1 Summary, 2 Notes, 3 Transcript
+  int _tab = 0; // 0 Overview, 1 Summary, 2 Notes, 3 Transcript
   final _notes = TextEditingController();
   Timer? _saveTimer;
   String? _notesFor;
@@ -200,6 +202,7 @@ class _MeetingDetailState extends State<MeetingDetail> {
                         ),
                       ),
                     ),
+                  _copilotButton(s, meeting.id),
                   IconButton(
                     icon: const Icon(Icons.delete_outline, size: 18),
                     tooltip: 'Delete meeting',
@@ -218,7 +221,7 @@ class _MeetingDetailState extends State<MeetingDetail> {
               child: Row(
                 children: [
                   for (final (i, label) in const [
-                    'Commitments',
+                    'Overview',
                     'Summary',
                     'Notes',
                     'Transcript',
@@ -261,7 +264,68 @@ class _MeetingDetailState extends State<MeetingDetail> {
     );
   }
 
-  Widget _commitments(AppServices s, String meetingId) {
+  /// Works on this meeting's commitments in Copilot. It replaces the
+  /// board's current ticks with this meeting's, so the launch matches what
+  /// the button promises.
+  Widget _copilotButton(AppServices s, String meetingId) => ListenableBuilder(
+    listenable: s.board,
+    builder: (context, _) {
+      final ids = [
+        for (final i in s.board.items)
+          if (i.meeting.id == meetingId) i.item.id,
+      ];
+      if (ids.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: FilledButton.icon(
+          icon: const Icon(Icons.auto_awesome, size: 15),
+          label: const Text('Work with Copilot'),
+          onPressed: () async {
+            s.board.selected
+              ..clear()
+              ..addAll(ids);
+            final r = await s.board.workWithCopilot();
+            if (r.problem != null) Toaster.instance.show(r.problem!);
+          },
+        ),
+      );
+    },
+  );
+
+  final _quotes = <String, String>{};
+  String? _quotesFor;
+
+  /// The quote behind each commitment, fetched once per meeting so the
+  /// transcript can mark the lines they came from.
+  void _loadQuotes(AppServices s, String meetingId, List<BoardItem> items) {
+    final key = '$meetingId:${items.length}';
+    if (_quotesFor == key) return;
+    _quotesFor = key;
+    () async {
+      for (final i in items) {
+        if (_quotes.containsKey(i.item.id)) continue;
+        try {
+          final page = await s.store.listFollowUpItemSources(
+            i.item.id,
+            limit: 1,
+          );
+          _quotes[i.item.id] =
+              page.sources.firstOrNull?.source.reference?.quote ?? '';
+        } catch (_) {
+          _quotes[i.item.id] = '';
+        }
+      }
+      if (mounted) setState(() {});
+    }();
+  }
+
+  static String _norm(String t) => t
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  Widget _overview(AppServices s, String meetingId) {
     return ListenableBuilder(
       listenable: s.board,
       builder: (context, _) {
@@ -269,56 +333,141 @@ class _MeetingDetailState extends State<MeetingDetail> {
           for (final i in s.board.items)
             if (i.meeting.id == meetingId) i,
         ];
-        if (mine.isEmpty) {
-          return Center(
-            child: Text(
-              s.board.loading
-                  ? 'Loading...'
-                  : 'No commitments found in this meeting.',
-              style: const TextStyle(color: _muted),
-            ),
+        _loadQuotes(s, meetingId, mine);
+        final quotes = [
+          for (final q in _quotes.entries)
+            if (mine.any((i) => i.item.id == q.key) &&
+                _norm(q.value).length >= 12)
+              _norm(q.value),
+        ];
+        bool committed(String text) {
+          final t = _norm(text);
+          if (t.length < 8) return false;
+          return quotes.any(
+            (q) => t.contains(q) || (t.length >= 12 && q.contains(t)),
           );
         }
-        final ids = [for (final i in mine) i.item.id];
-        final allOn = ids.every(s.board.selected.contains);
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          children: [
-            Row(
-              children: [
-                Checkbox(
-                  value: allOn,
-                  onChanged: (v) {
-                    for (final id in ids) {
-                      if (s.board.selected.contains(id) != (v ?? false)) {
-                        s.board.toggle(id);
-                      }
-                    }
-                  },
+
+        final segments = s.memory.segments;
+        final summary = _summaryText(s.memory.draftNotes);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: line),
+                  ),
+                  child: segments.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No transcript yet.',
+                            style: TextStyle(color: _muted),
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+                          itemCount: segments.length,
+                          itemBuilder: (_, i) => TranscriptLine(
+                            segments[i],
+                            committed: committed(segments[i].text),
+                          ),
+                        ),
                 ),
-                const Text(
-                  'Select all',
-                  style: TextStyle(fontSize: 12.5, color: _muted),
-                ),
-              ],
-            ),
-            for (final e in mine)
-              CommitmentLine(
-                store: s.store,
-                board: s.board,
-                entry: e,
-                indent: 8,
               ),
-          ],
+              const SizedBox(width: 16),
+              SizedBox(
+                width: 340,
+                child: ListView(
+                  children: [
+                    _dockCard(
+                      'COMMITMENTS',
+                      mine.isEmpty
+                          ? [
+                              Text(
+                                s.board.loading
+                                    ? 'Loading...'
+                                    : 'No commitments found in this meeting.',
+                                style: const TextStyle(color: _muted),
+                              ),
+                            ]
+                          : [
+                              for (final e in mine)
+                                CommitmentLine(
+                                  store: s.store,
+                                  board: s.board,
+                                  entry: e,
+                                  indent: 0,
+                                ),
+                            ],
+                    ),
+                    const SizedBox(height: 12),
+                    _dockCard('SUMMARY', [
+                      Text(
+                        summary.isEmpty ? 'No summary yet.' : summary,
+                        maxLines: 8,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(height: 1.5, color: _muted),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () => setState(() => _tab = 1),
+                        child: const Text('Open summary'),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
   }
 
+  /// The generated summary sits in the notes after this marker.
+  static String _summaryText(String notes) {
+    final at = notes.indexOf('AI summary');
+    if (at < 0) return '';
+    return notes
+        .substring(at + 'AI summary'.length)
+        .replaceFirst(RegExp(r'^[:\s-]+'), '')
+        .trim();
+  }
+
+  Widget _dockCard(String title, List<Widget> children) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: line),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 11,
+            letterSpacing: .8,
+            fontWeight: FontWeight.w700,
+            color: _muted,
+          ),
+        ),
+        const SizedBox(height: 10),
+        ...children,
+      ],
+    ),
+  );
+
   Widget _body(AppServices s, String meetingId) {
     switch (_tab) {
       case 0:
-        return _commitments(s, meetingId);
+        return _overview(s, meetingId);
       case 2:
         return Padding(
           padding: const EdgeInsets.all(12),

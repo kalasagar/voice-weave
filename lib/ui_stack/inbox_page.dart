@@ -461,7 +461,17 @@ class _NeedsLookCard extends StatelessWidget {
                     style: const TextStyle(fontSize: 12.5, color: muted),
                   ),
                 ),
-                if (proposed.isNotEmpty)
+                if (proposed.isNotEmpty) ...[
+                  TextButton(
+                    style: TextButton.styleFrom(foregroundColor: red),
+                    onPressed: () => s.board.setStatusUndoable(
+                      proposed,
+                      'dropped',
+                      'Dropped ${proposed.length} commitments',
+                    ),
+                    child: Text('Drop all ${proposed.length}'),
+                  ),
+                  const SizedBox(width: 6),
                   OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: green,
@@ -473,6 +483,7 @@ class _NeedsLookCard extends StatelessWidget {
                     onPressed: () => s.board.setStatusMany(proposed, 'open'),
                     child: Text('Keep all ${proposed.length}'),
                   ),
+                ],
               ],
             ),
           ),

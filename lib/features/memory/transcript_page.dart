@@ -16,9 +16,12 @@ String transcriptAsText(List<TranscriptSegment> segments) => segments
 
 /// One transcript line: time, who spoke, and wrapped, selectable text.
 class TranscriptLine extends StatelessWidget {
-  const TranscriptLine(this.segment, {super.key});
+  const TranscriptLine(this.segment, {super.key, this.committed = false});
 
   final TranscriptSegment segment;
+
+  /// True when a commitment was taken from this line; it is highlighted.
+  final bool committed;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +49,33 @@ class TranscriptLine extends StatelessWidget {
               ),
             ),
           ),
-          Expanded(child: SelectableText(segment.text)),
+          Expanded(
+            child: committed
+                ? Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFBE9B8),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: SelectableText(segment.text),
+                  )
+                : SelectableText(segment.text),
+          ),
+          if (committed)
+            const Padding(
+              padding: EdgeInsets.only(left: 8, top: 2),
+              child: Text(
+                'commitment',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1B7A43),
+                ),
+              ),
+            ),
         ],
       ),
     );

@@ -347,12 +347,6 @@ class _Appearance extends StatelessWidget {
           ),
           _card('Layout', [
             _switch(
-              'Show page names beside the icons',
-              'Widens the left rail',
-              st.railLabels,
-              (v) => st.update(railLabels: v),
-            ),
-            _switch(
               'Always show Mine and Follow up',
               'The commitments rail beside the inbox and meetings',
               st.commitmentsRail,
