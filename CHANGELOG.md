@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.2
+
+### Changed
+- Every screen offers the same moves for a commitment. Done and Rejected items can go back to Mine, Follow up or review, and any item can be rejected again. Each move shows Undo.
+
 ## 2.6.1
 
 ### Fixed
