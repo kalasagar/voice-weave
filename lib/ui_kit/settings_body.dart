@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +10,7 @@ import '../core_app/debug_hooks.dart';
 import '../core_app/toaster.dart';
 import '../features/intelligence/copilot_model_client.dart';
 import '../features/mcp/mcp_host.dart';
+import '../features/mcp/mcp_registration.dart';
 import '../features/intelligence/ai_settings_card.dart';
 import '../features/intelligence/ai_settings.dart';
 import '../features/intelligence/usage_ledger.dart';
@@ -696,6 +696,7 @@ class _General extends StatelessWidget {
               ),
             ),
           ),
+          _McpServerRow(st),
           const _McpRegistrationRow(),
           _row(
             'Template',
@@ -1275,8 +1276,32 @@ class _PermissionsState extends State<_Permissions>
   }
 }
 
-/// Whether Copilot has a `voiceweave` server whose command is our shim, and
-/// buttons to add or remove it with the Copilot CLI.
+/// The master switch for the app-wide MCP server (default on).
+class _McpServerRow extends StatelessWidget {
+  const _McpServerRow(this.settings);
+
+  final AiSettings settings;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<McpServerState>(
+    valueListenable: McpHost.instance.state,
+    builder: (context, server, _) => _row(
+      'Local MCP server',
+      !settings.mcpEnabled
+          ? 'Off. Copilot tool calls are refused until you turn it on.'
+          : server.listening
+          ? 'On. Any Copilot session on this Mac can read your meetings, '
+                'transcripts, commitments and dictations through it, and '
+                'propose or change commitments. Never audio, deletion or '
+                'sending.'
+          : server.problem ?? 'On, starting.',
+      _toggle(settings.mcpEnabled, (v) => settings.update(mcpEnabled: v)),
+    ),
+  );
+}
+
+/// What Copilot's config says about the `voiceweave` server, and buttons to
+/// add or remove it with the Copilot CLI.
 class _McpRegistrationRow extends StatefulWidget {
   const _McpRegistrationRow();
 
@@ -1285,7 +1310,7 @@ class _McpRegistrationRow extends StatefulWidget {
 }
 
 class _McpRegistrationRowState extends State<_McpRegistrationRow> {
-  bool? _registered;
+  McpRegistration? _registered;
   bool _busy = false;
 
   @override
@@ -1295,25 +1320,8 @@ class _McpRegistrationRowState extends State<_McpRegistrationRow> {
   }
 
   Future<void> _refresh() async {
-    final value = await _readRegistered();
+    final value = await readMcpRegistration();
     if (mounted) setState(() => _registered = value);
-  }
-
-  Future<bool> _readRegistered() async {
-    try {
-      final file = File(
-        '${Platform.environment['HOME']}/.copilot/mcp-config.json',
-      );
-      if (!await file.exists()) return false;
-      final servers =
-          (jsonDecode(await file.readAsString()) as Map)['mcpServers'];
-      final entry = servers is Map ? servers['voiceweave'] : null;
-      if (entry is! Map) return false;
-      final reg = await McpHost.instance.registration();
-      return entry['command'] == reg.command;
-    } catch (_) {
-      return false;
-    }
   }
 
   Future<void> _run(bool add) async {
@@ -1325,6 +1333,10 @@ class _McpRegistrationRowState extends State<_McpRegistrationRow> {
     setState(() => _busy = true);
     try {
       final reg = await McpHost.instance.registration();
+      // An older or different entry has to go first; adding over it fails.
+      if (add && _registered != McpRegistration.none) {
+        await Process.run(copilot, ['mcp', 'remove', reg.name]);
+      }
       final result = await Process.run(copilot, [
         'mcp',
         if (add) ...[
@@ -1354,17 +1366,46 @@ class _McpRegistrationRowState extends State<_McpRegistrationRow> {
 
   @override
   Widget build(BuildContext context) {
-    final on = _registered ?? false;
+    final r = _registered;
+    final (text, label, add) = switch (r) {
+      null => ('Checking', null, true),
+      McpRegistration.current => (
+        'Added. New Copilot sessions can use Voice Weave anywhere, whether or '
+            'not you start them from Focus.',
+        'Remove',
+        false,
+      ),
+      McpRegistration.legacySocket => (
+        'Added under an older socket name. It still works; update to move to '
+            'the current one.',
+        'Update',
+        true,
+      ),
+      McpRegistration.outdated => (
+        'Added, but it points at a different Voice Weave command or socket '
+            'and will not connect. Update to fix it.',
+        'Update',
+        true,
+      ),
+      McpRegistration.unreadable => (
+        'Copilot\'s MCP config could not be read, so the state is unknown. '
+            'Adding rewrites the "voiceweave" entry.',
+        'Add to Copilot',
+        true,
+      ),
+      McpRegistration.none => (
+        'Not added. Sessions started from Focus still get it automatically; '
+            'add it to use Voice Weave in any Copilot session.',
+        'Add to Copilot',
+        true,
+      ),
+    };
     return _row(
-      'Local MCP server for Copilot',
-      _registered == null
-          ? 'Checking'
-          : on
-          ? 'Registered. Every Copilot session can read the meetings you attach in Focus.'
-          : 'Not registered. Adds a read-only "voiceweave" server to Copilot.',
+      'Voice Weave in Copilot',
+      text,
       InkWell(
-        onTap: _busy || _registered == null ? null : () => _run(!on),
-        child: Pill(on ? 'Remove' : 'Add to Copilot'),
+        onTap: _busy || label == null ? null : () => _run(add),
+        child: Pill(label ?? '…'),
       ),
     );
   }

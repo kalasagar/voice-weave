@@ -73,8 +73,9 @@ class _FocusPageState extends State<FocusPage> {
     ];
   }
 
-  /// Files chosen per meeting: 'summary', 'transcript', 'notes'. Summary is
-  /// ticked by default; nothing else is attached unless you choose it.
+  /// Material chosen per meeting: 'summary', 'transcript', 'notes'. The
+  /// session reads it through the MCP (get_selection reports what was ticked).
+  /// Summary is ticked by default; nothing else is chosen unless you tick it.
   final _attach = <String, Set<String>>{};
 
   /// Meetings added by hand, beyond those the ticked commitments come from.
@@ -992,7 +993,7 @@ class _FocusPageState extends State<FocusPage> {
 
   // ----- Copilot panel -----
 
-  /// The meetings a session would draw files from: those behind the ticked
+  /// The meetings a session would be pointed at: those behind the ticked
   /// commitments, then any added by hand.
   List<({String id, String title, DateTime start})> _sessionMeetings(
     CommitmentsBoard board,
@@ -1037,7 +1038,8 @@ class _FocusPageState extends State<FocusPage> {
     _probes.clear();
     if (r.problem == null) _extras.clear();
     Toaster.instance.show(
-      r.problem ?? 'Copilot opened with ${r.files} meeting files available.',
+      r.problem ??
+          'Copilot opened, pointed at ${r.files} piece${r.files == 1 ? '' : 's'} of meeting material.',
     );
   }
 
@@ -1048,19 +1050,19 @@ class _FocusPageState extends State<FocusPage> {
           'work': ('Work on these', defaultCopilotPrompt),
           'plan': (
             'Plan how to do these',
-            'Read the attached meeting context, then '
+            'Read the meeting material I pointed you at, then '
                 'propose a plan for the commitments listed there: the steps, '
                 'what I need, and the order. Work only on those commitments.',
           ),
           'draft': (
             'Draft the deliverables',
-            'Read the attached meeting context, then '
+            'Read the meeting material I pointed you at, then '
                 'draft the first deliverable for each commitment listed there. '
                 'Work only on those commitments.',
           ),
           'status': (
             'Write status updates',
-            'Read the attached meeting context, then '
+            'Read the meeting material I pointed you at, then '
                 'write a short status update I can send for each commitment '
                 'listed there.',
           ),
@@ -1068,12 +1070,12 @@ class _FocusPageState extends State<FocusPage> {
       : const {
           'chase': (
             'Plan the chase',
-            'Read the attached meeting context, then '
+            'Read the meeting material I pointed you at, then '
                 'propose how I should chase each commitment listed there.',
           ),
           'nudge': (
             'Draft nudges',
-            'Read the attached meeting context, then '
+            'Read the meeting material I pointed you at, then '
                 'draft a short, friendly nudge for each commitment listed '
                 'there, addressed to whoever owes it.',
           ),
@@ -1085,8 +1087,8 @@ class _FocusPageState extends State<FocusPage> {
       ? '${(bytes / 1024).round()} KB'
       : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 
-  /// One row per meeting, each with the files that exist for it. Nothing is
-  /// attached unless ticked; the count at the bottom is the real total.
+  /// One row per meeting, each with the material that exists for it. Nothing
+  /// is pointed at unless ticked; the count at the bottom is the real total.
   Widget _contextRows(CommitmentsBoard board, List<BoardItem> chosen) {
     final meetings = _sessionMeetings(board);
     return FutureBuilder<List<MeetingFiles>>(
@@ -1217,7 +1219,7 @@ class _FocusPageState extends State<FocusPage> {
             Align(
               alignment: Alignment.centerLeft,
               child: PopupMenuButton<String>(
-                tooltip: 'Attach files from another meeting',
+                tooltip: 'Point Copilot at another meeting',
                 onSelected: (id) {
                   final m = s.memory.meetings.firstWhere((x) => x.id == id);
                   setState(
@@ -1260,7 +1262,7 @@ class _FocusPageState extends State<FocusPage> {
             ),
             if (files != null)
               Text(
-                '$total meeting file${total == 1 ? '' : 's'} will be available to Copilot',
+                '$total piece${total == 1 ? '' : 's'} of meeting material Copilot will be pointed at',
                 style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,

@@ -7,86 +7,17 @@
 // returns a tool error for every call, and it connects as soon as the app is
 // running again, without a restart.
 //
-// Keep [_fallbackTools] in step with McpSession._tools in
-// lib/features/mcp/mcp_host.dart. Rebuild the bundled copy with
-// tool/build_shim.sh.
+// The tool list comes from lib/features/mcp/mcp_tool_defs.dart, the same file
+// the app serves from, so the two cannot drift. Rebuild the bundled copy with
+// tool/build_shim.sh after changing it.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:voiceweave/features/mcp/mcp_tool_defs.dart';
+
 const _notRunning =
     'Voice Weave is not running. Open the Voice Weave app, then try again.';
-
-Map<String, Object?> _tool(
-  String name,
-  String description, [
-  Map<String, Object?> properties = const {},
-  List<String> required = const [],
-]) => {
-  'name': name,
-  'description': description,
-  'inputSchema': {
-    'type': 'object',
-    'properties': properties,
-    if (required.isNotEmpty) 'required': required,
-  },
-};
-
-final _fallbackTools = [
-  _tool(
-    'get_selection',
-    'Start here. The commitments the user chose to work on, plus which '
-        'files are attached for each meeting.',
-  ),
-  _tool('list_meetings', 'The meetings attached to this session.'),
-  _tool(
-    'get_meeting',
-    'The summary and the user\'s own notes of one attached meeting.',
-    {
-      'meeting_id': {'type': 'string', 'description': 'From list_meetings.'},
-    },
-    ['meeting_id'],
-  ),
-  _tool(
-    'get_transcript',
-    'A chunk of one attached meeting transcript. Use next_from_line to '
-        'continue.',
-    {
-      'meeting_id': {'type': 'string'},
-      'from_line': {'type': 'integer'},
-      'limit': {'type': 'integer'},
-    },
-    ['meeting_id'],
-  ),
-  _tool(
-    'search_transcripts',
-    'Find where a word or phrase was said, across the attached transcripts.',
-    {
-      'query': {'type': 'string'},
-      'limit': {'type': 'integer'},
-    },
-    ['query'],
-  ),
-  _tool(
-    'propose_commitment',
-    'Suggest a commitment found in a transcript. It lands in the user\'s '
-        'Inbox as proposed; the user decides.',
-    {
-      'meeting_id': {'type': 'string'},
-      'line': {'type': 'integer'},
-      'quote': {'type': 'string'},
-      'text': {'type': 'string'},
-    },
-    ['meeting_id', 'line', 'quote', 'text'],
-  ),
-  _tool(
-    'list_commitments',
-    'Commitments from one attached meeting (or all), with source quotes.',
-    {
-      'meeting_id': {'type': 'string'},
-    },
-  ),
-];
 
 /// Answers one request without the app, or null for a notification.
 Map<String, Object?>? _offlineReply(String line) {
@@ -113,15 +44,13 @@ Map<String, Object?>? _offlineReply(String line) {
       return ok({
         'protocolVersion': params['protocolVersion'] ?? '2024-11-05',
         'capabilities': {'tools': {}},
-        'serverInfo': {'name': 'voiceweave', 'version': '1.0.0'},
-        'instructions':
-            'Meetings and commitments the user chose in Voice Weave. Call '
-            'get_selection first.',
+        'serverInfo': {'name': mcpServerName, 'version': mcpServerVersion},
+        'instructions': mcpInstructions,
       });
     case 'ping':
       return ok({});
     case 'tools/list':
-      return ok({'tools': _fallbackTools});
+      return ok({'tools': mcpToolsJson()});
     case 'tools/call':
       return ok({
         'isError': true,

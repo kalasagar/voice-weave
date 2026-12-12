@@ -1,6 +1,6 @@
 # ADR 001: Local MCP for Copilot sessions
 
-Status: proposed by the design council, built as phase 1. Decision owner: the operator.
+Status: superseded by ADR 002 (app-wide MCP). Kept as the record of the scoped, per-session model. Decision owner: the operator.
 
 ## Context
 Copilot sessions started from Focus received a folder of decrypted transcript, summary and notes files. That left plaintext copies outside the encrypted store with no cleanup, froze the context at launch, and tied the session to a folder.

@@ -1,35 +1,58 @@
-# RFC: Local MCP server for Voice Weave
+# RFC: Local MCP server for Voice Weave (v2, app-wide)
 
-Decision record: `docs/adr/001-local-mcp.md`.
+Decision record: `docs/adr/002-app-wide-mcp.md` (supersedes `docs/adr/001-local-mcp.md`).
 
 ## Problem
-Copilot sessions started from Focus need the transcripts, summaries, notes and commitments of the meetings the user attached, from any directory, without decrypted copies on disk.
+A Copilot CLI session should be able to answer anything about the user's meetings, from any directory, without decrypted copies on disk and without the user pre-attaching material. Starting Copilot from Focus should be a shortcut that points the session at the right material, not a different mechanism.
 
 ## Design
 ```
 Copilot CLI --stdio--> vw-mcp-shim <socket> --unix socket--> Voice Weave app --> encrypted store
 ```
-- Per session the app creates `.../VoiceWeave/mcp/<random>/s.sock` (folder 0700, socket 0600). It holds that session's scope: the ticked commitments and, per meeting, which of summary, transcript and notes the user attached.
-- The launcher passes `--additional-mcp-config` with a `voiceweave` server (`command: shim, args: [socket]`) and opens Copilot in `$HOME`.
-- Protocol: MCP over newline-delimited JSON-RPC (`initialize`, `tools/list`, `tools/call`, `ping`).
+- One socket, `~/.voiceweave-mcp/server.sock` (folder 0700, socket 0600), served from app start. `current.sock` is served as an alias for 2.3.x registrations.
+- Registration: Settings > General > Add to Copilot runs `copilot mcp add voiceweave -- <shim> <socket>`. Focus also writes a workspace `.mcp.json` for the same socket, which loads even where an extra MCP config is blocked.
+- Protocol: MCP over newline-delimited JSON-RPC (`initialize`, `tools/list`, `tools/call`, `ping`). No resources or prompts.
+- The shim answers `initialize`, `ping` and `tools/list` itself when the app is closed and returns "Voice Weave is not running." as a tool error for every call. The tool list is one shared Dart file (`lib/features/mcp/mcp_tool_defs.dart`) used by both.
+- Answers carry an untrusted-data frame. Lists are JSON with `next_cursor`; transcripts are text with line numbers and `mm:ss`.
 
-## Tools (phase 1, all read-only)
+## Launch from Focus
+Nothing from the meetings is written to disk. The launcher publishes the selection (commitment ids, meetings, which of summary, transcript and notes were ticked) as `get_selection`, writes `.mcp.json` and `prompt.txt`, and opens Terminal. The first message says, in plain words: you have the voiceweave MCP tools; call `get_selection` first for the commitments to work on and the material I pointed you at; read details with `get_meeting`, `get_summary` and `get_transcript` only as needed; then follow my request. The selection is context, never a limit.
+
+## Tools
+Read:
+
 | Tool | Returns |
 |---|---|
-| `get_selection` | The commitments to work on (text, status, age, quote, meeting) and which files are attached per meeting. Start here. |
-| `list_meetings` | Attached meetings with id, title, time and attachment flags. |
-| `get_meeting(id)` | Summary and your notes, if attached. |
-| `get_transcript(id, from_line?, limit?)` | A chunk (default 200 lines, max 400) of an attached transcript, with `next_from_line`. |
-| `search_transcripts(query, limit?)` | Matches inside attached transcripts, with meeting, line and speaker. |
-| `list_commitments(meeting_id?)` | Commitments of attached meetings, with source quotes. |
+| `status` | App version, recording now, counts, newest meeting, summary job state, tool names, what the server cannot do. |
+| `list_meetings` | Filter by `since`, `until`, `title_contains`, `speaker`, `template`, `status`, `has_open_commitments`; sort; cursor paging. |
+| `get_meeting` | Metadata, latest summary, notes, commitments and a transcript outline. |
+| `get_summary` | The latest or every summary of a meeting. |
+| `get_transcript` | Turns or lines with line numbers and times, from a line, a time or a cursor, optionally one speaker. |
+| `search` | Ranked hits across transcript, summary, notes and commitments. |
+| `list_commitments`, `get_commitment` | Filter by status, owner, meeting, dates, overdue, text, direction; full detail with sources. |
+| `list_people` | Owners with open and waiting counts, oldest waiting age, last meeting. |
+| `get_digest` | Day, week or custom rollup: meetings, new, closed and overdue commitments, who the user waits on, meetings needing attention. |
+| `get_live_recording` | Elapsed time and recent live lines while recording. |
+| `list_dictations`, `get_dictation` | Dictations. |
+| `list_templates`, `list_vocabulary` | Summary templates; personal vocabulary. |
+| `get_selection` | What Focus last pointed a session at. |
 
-A call for a meeting that is not attached returns a clear refusal telling the user to attach it in the Focus panel ("Add another meeting").
+Write (always available while the server is on):
+
+| Tool | Effect |
+|---|---|
+| `propose_commitment` | Adds a `proposed` commitment with a verified verbatim quote; duplicates refused; rate-limited. |
+| `set_commitment_status` | Sets open, mine, followup, done or dropped; returns the previous status. |
+| `add_note` | Appends under a dated "Copilot" heading. |
+| `request_summary` | Queues the app's own summary job. |
+
+Not available, and said so in the tool descriptions: audio, deletion, sending, recording control, status history, source application, a failed-meeting status, semantic search.
 
 ## Failure surface
-App not running: the shim still starts, lists the tools, and every call returns the tool error "Voice Weave is not running." No session started: "No meetings are attached. In Voice Weave open Focus, tick commitments, and press Work with Copilot." Session expired: "This session has ended. Start a new one from Focus." Every error names what failed and the next step.
+App not running: the shim lists the tools and every call returns "Voice Weave is not running." Server switched off in Settings: calls return an error naming the switch. Every other error says what failed, why and the next action (an unknown id points to the tool that lists ids; a stale cursor says to restart paging; a quote that is not verbatim says to copy it from `get_transcript`).
 
 ## Rollout and rollback
-Per-session config by default (a workspace `.mcp.json`); the app never edits `~/.copilot/mcp-config.json` itself. Optional persistent registration (ADR 001, phase 3): Settings runs `copilot mcp add voiceweave -- <shim> ~/.voiceweave-mcp/current.sock`, and the stable socket serves the current session's scope. Rollback: Remove in Settings (`copilot mcp remove voiceweave`).
+The app never edits `~/.copilot/mcp-config.json` itself; Settings runs `copilot mcp add` and `copilot mcp remove`. Rollback: Remove in Settings, or turn off "Local MCP server".
 
 ## Open questions
-Phase 2 writes (`propose_commitment`); Copilot's per-tool approval behaviour in interactive mode [needs data]; a "connected sessions" list in the app.
+Copilot's per-tool approval behaviour in interactive mode [needs data]. A "connected sessions" list in the app. Whether the CLI uses MCP resources or prompts enough to justify adding them.

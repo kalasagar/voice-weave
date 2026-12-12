@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.4.0
+
+### Changed
+- The local MCP server is now app-wide and always on. Any Copilot session can ask Voice Weave about your meetings, summaries, transcripts (as turns or lines), commitments, people, dictations and search across all of them, whether or not you started it from Focus. One stable socket replaces the per-session ones; existing registrations keep working.
+- Work with Copilot no longer writes meeting files. The session reads through the MCP: Focus tells it which commitments you chose and which summary, transcript and notes you ticked, and it reads the rest as needed. "Files attached" now means material the session is pointed at.
+- Copilot can propose commitments (checked against the transcript), change a commitment's status, append a note and ask for a new summary. It cannot read audio, delete anything or send anything. Calls are logged without content in `~/Library/Logs/VoiceWeave/mcp.log`.
+
+### Added
+- Settings > General > Local MCP server switch (on by default), and a clearer Voice Weave in Copilot row that shows whether the registration is current, older or out of date.
+- `docs/adr/002-app-wide-mcp.md`; the RFC and `docs/LIMITS.md` describe the new model and its limits.
+
+### Removed
+- The 5-proposal cap and 12-hour life of per-session MCP sessions, and the commitments.md / summary.md / transcript.md / notes.md session files.
+
 ## 2.3.1
 
 ### Added

@@ -43,6 +43,9 @@ class AiSettings extends ChangeNotifier {
   bool developerTools = false;
   bool developmentChecks = false;
 
+  /// The local MCP server answers tool calls. On by default; off makes every
+  /// call return an error that says where to turn it back on.
+  bool mcpEnabled = true;
   /// Per call app: 'ask' (default), 'always' or 'never', keyed by CallApp.id.
   Map<String, String> appRules = {};
 
@@ -91,6 +94,7 @@ class AiSettings extends ChangeNotifier {
           settings.commitmentsRail = raw['commitmentsRail'] != false;
           settings.developerTools = raw['developerTools'] == true;
           settings.developmentChecks = raw['developmentChecks'] == true;
+          settings.mcpEnabled = raw['mcpEnabled'] != false;
           settings.recordingConsent = raw['recordingConsent'] == true;
           if (raw['consentAt'] is String) {
             settings.consentAt = raw['consentAt'] as String;
@@ -161,6 +165,7 @@ class AiSettings extends ChangeNotifier {
     bool? commitmentsRail,
     bool? developerTools,
     bool? developmentChecks,
+    bool? mcpEnabled,
     Map<String, String>? appRules,
     bool? recordingConsent,
   }) async {
@@ -180,6 +185,7 @@ class AiSettings extends ChangeNotifier {
     this.commitmentsRail = commitmentsRail ?? this.commitmentsRail;
     this.developerTools = developerTools ?? this.developerTools;
     this.developmentChecks = developmentChecks ?? this.developmentChecks;
+    this.mcpEnabled = mcpEnabled ?? this.mcpEnabled;
     this.appRules = appRules ?? this.appRules;
     if (recordingConsent != null && recordingConsent != this.recordingConsent) {
       this.recordingConsent = recordingConsent;
@@ -206,6 +212,7 @@ class AiSettings extends ChangeNotifier {
           'commitmentsRail': this.commitmentsRail,
           'developerTools': this.developerTools,
           'developmentChecks': this.developmentChecks,
+          'mcpEnabled': this.mcpEnabled,
           'appRules': this.appRules,
           'recordingConsent': this.recordingConsent,
           'consentAt': consentAt,

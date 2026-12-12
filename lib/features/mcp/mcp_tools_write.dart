@@ -1,0 +1,361 @@
+import 'dart:async';
+import 'dart:math';
+
+import '../../core/evidence.dart';
+import '../../core/follow_up.dart';
+import '../../core/meeting.dart';
+import '../../storage/encrypted_meeting_store.dart';
+import 'mcp_data.dart';
+import 'mcp_views.dart';
+
+/// The write tools. They only add or re-label: no tool deletes, overwrites
+/// or sends. Each is logged by the host without its content.
+class McpWriteTools {
+  McpWriteTools(this.s, this.d, this.note);
+
+  final McpServices s;
+  final McpData d;
+
+  /// Records a content-free line about the last change, for status.
+  final void Function(String) note;
+
+  static const _statuses = {'open', 'mine', 'followup', 'done', 'dropped'};
+  static const _proposalWindow = Duration(minutes: 10);
+  static const _proposalsPerWindow = 30;
+  static const _maxNoteChars = 10000;
+
+  final _proposals = <DateTime>[];
+  static final _random = Random.secure();
+
+  bool handles(String name) => const {
+    'propose_commitment',
+    'set_commitment_status',
+    'add_note',
+    'request_summary',
+  }.contains(name);
+
+  Future<String> call(String name, Map<String, Object?> a) async {
+    try {
+      return switch (name) {
+        'propose_commitment' => await _propose(a),
+        'set_commitment_status' => await _setStatus(a),
+        'add_note' => await _addNote(a),
+        'request_summary' => await _requestSummary(a),
+        _ => throw McpToolError('Voice Weave has no write tool "$name".'),
+      };
+    } on StorageFailure catch (e) {
+      throw McpToolError(
+        '${e.message} Nothing was changed by this call; check the result '
+        'with the matching read tool before trying again.',
+      );
+    }
+  }
+
+  static String _norm(String t) =>
+      t.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+
+  Future<String> _propose(Map<String, Object?> a) async {
+    final m = await d.meeting(a['meeting_id']);
+    final text = '${a['text'] ?? ''}'.trim();
+    final quote = '${a['quote'] ?? ''}'.trim();
+    final owner = '${a['owner'] ?? ''}'.trim();
+    if (text.isEmpty || text.length > 300) {
+      throw McpToolError(
+        'text must be a short statement of the commitment (up to 300 '
+        'characters), e.g. "Priya will send the deck".',
+      );
+    }
+    if (quote.isEmpty) {
+      throw McpToolError(
+        'quote is required: copy the exact words from the transcript '
+        'line (see get_transcript or search).',
+      );
+    }
+    if (owner.length > 80) {
+      throw McpToolError('owner must be a name of up to 80 characters.');
+    }
+    final now = DateTime.now();
+    _proposals.removeWhere((t) => now.difference(t) > _proposalWindow);
+    if (_proposals.length >= _proposalsPerWindow) {
+      final wait = _proposalWindow - now.difference(_proposals.first);
+      throw McpToolError(
+        'Too many proposals just now (the limit protects the user\'s '
+        'Inbox from a flood). Wait about ${wait.inMinutes + 1} minute(s), '
+        'then continue.',
+      );
+    }
+    final t = await s.store.readCurrentTranscript(m.id);
+    final segs = t?.segments ?? const <TranscriptSegment>[];
+    if (t == null || segs.isEmpty) {
+      throw McpToolError(
+        '"${m.title}" has no transcript text, so the quote cannot be '
+        'checked and nothing was proposed.',
+      );
+    }
+    int? line;
+    if (a['line'] != null) {
+      line = int.tryParse('${a['line']}');
+      if (line == null || line < 0 || line >= segs.length) {
+        throw McpToolError(
+          'There is no line ${a['line']} in that transcript (it has '
+          '${segs.length} lines, counted from 0). Use a line from '
+          'get_transcript, or omit line.',
+        );
+      }
+      if (!segs[line].text.contains(quote)) {
+        throw McpToolError(
+          'That quote is not word for word in line $line, so nothing was '
+          'proposed. Copy it exactly from get_transcript. A quote must sit '
+          'inside one line.',
+        );
+      }
+    } else {
+      final i = segs.indexWhere((sg) => sg.text.contains(quote));
+      if (i < 0) {
+        throw McpToolError(
+          'That quote is not word for word in any single line of the '
+          'transcript, so nothing was proposed. Copy it exactly from '
+          'get_transcript; a quote must sit inside one line.',
+        );
+      }
+      line = i;
+    }
+    final snap = await d.snapshot(fresh: true);
+    final key = _norm(text);
+    for (final c in snap.byMeeting[m.id] ?? const <CommitRow>[]) {
+      if (_norm(c.item.text) == key) {
+        throw McpToolError(
+          'This meeting already has that commitment (id ${c.item.id}, status '
+          '${c.item.status}), so nothing was added. Use '
+          'set_commitment_status to change it.',
+        );
+      }
+    }
+    final seg = segs[line];
+    final at = seg.text.indexOf(quote);
+    final id = List.generate(16, (_) => _random.nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    _proposals.add(now);
+    try {
+      await s.store.createFollowUpItem(
+        FollowUpItem(
+          id: id,
+          kind: FollowUpKind.commitment,
+          text: text,
+          status: 'proposed',
+          version: 0,
+          createdAt: now,
+          updatedAt: now,
+          owner: owner.isEmpty ? null : owner,
+        ),
+      );
+      await s.store.addFollowUpItemSource(
+        itemId: id,
+        expectedVersion: 0,
+        reference: SourceReference(
+          meetingId: m.id,
+          revisionId: t.id,
+          segmentId: seg.id,
+          startOffset: at,
+          endOffset: at + quote.length,
+          quote: quote,
+        ),
+        updatedAt: now,
+      );
+    } catch (_) {
+      _proposals.remove(now);
+      throw McpToolError(
+        'The commitment could not be saved. It may exist without its '
+        'source; check list_commitments with status proposed for meeting '
+        '${m.id} before trying again.',
+      );
+    }
+    d.invalidate();
+    note('propose_commitment at ${isoLocal(DateTime.now())}');
+    unawaited(s.onChanged());
+    return objectJson({
+      'proposed': true,
+      'id': id,
+      'status': 'proposed',
+      'meeting_id': m.id,
+      'line': line,
+      'next':
+          'It is in the user\'s Inbox to accept or reject. Do not treat it '
+          'as accepted.',
+    });
+  }
+
+  Future<String> _setStatus(Map<String, Object?> a) async {
+    final id = '${a['id'] ?? ''}'.trim();
+    final status = '${a['status'] ?? ''}'.trim();
+    if (!_statuses.contains(status)) {
+      throw McpToolError(
+        'status "$status" is not one of open, mine, followup, done or '
+        'dropped.',
+      );
+    }
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final snap = await d.snapshot(fresh: attempt > 0);
+      var row = snap.commitment(id);
+      if (row == null && attempt == 0) {
+        row = (await d.snapshot(fresh: true)).commitment(id);
+      }
+      if (row == null) {
+        throw McpToolError(
+          'No commitment has the id "$id". Ids come from list_commitments; '
+          'copy one exactly.',
+        );
+      }
+      final item = row.item;
+      if (item.status == status) {
+        return objectJson({
+          'changed': false,
+          'id': id,
+          'status': status,
+          'note': 'It already had that status; nothing was changed.',
+        });
+      }
+      try {
+        await s.store.updateFollowUpItem(
+          id: item.id,
+          expectedVersion: item.version,
+          text: item.text,
+          status: status,
+          owner: item.owner,
+          dueAt: item.dueAt,
+          updatedAt: DateTime.now().toUtc(),
+        );
+      } on StorageFailure {
+        // The user changed it in the app since the snapshot: read again once.
+        if (attempt == 0) {
+          d.invalidate();
+          continue;
+        }
+        throw McpToolError(
+          'The commitment changed in the app while this call ran, so '
+          'nothing was changed. Read it again with get_commitment and '
+          'retry if you still want the change.',
+        );
+      }
+      d.invalidate();
+      note('set_commitment_status at ${isoLocal(DateTime.now())}');
+      unawaited(s.onChanged());
+      return objectJson({
+        'changed': true,
+        'id': id,
+        'previous_status': item.status,
+        'status': status,
+        'undo':
+            'Call set_commitment_status with status "${item.status == 'proposed' ? 'open' : item.status}"'
+            '${item.status == 'proposed' ? ' (a proposed item cannot be restored to proposed)' : ''}.',
+      });
+    }
+    throw McpToolError('The commitment could not be changed. Try again.');
+  }
+
+  Future<String> _addNote(Map<String, Object?> a) async {
+    final m = await d.meeting(a['meeting_id']);
+    final text = '${a['text'] ?? ''}'.trim();
+    if (text.isEmpty) {
+      throw McpToolError('text is empty. Give the note to append.');
+    }
+    if (text.length > _maxNoteChars) {
+      throw McpToolError(
+        'text is too long for one note. Split it into several add_note '
+        'calls.',
+      );
+    }
+    final safe = text.replaceAllMapped(
+      RegExp(r'^AI summary', multiLine: true),
+      (x) => ' ${x.group(0)}',
+    );
+    final existing = await s.store.readMeetingNotes(m.id);
+    final n = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final stamp = '${n.year}-${two(n.month)}-${two(n.day)} ${two(n.hour)}:${two(n.minute)}';
+    final block = '## Copilot ($stamp)\n$safe';
+    try {
+      await s.store.saveNotes(
+        m.id,
+        existing.isEmpty ? block : '$existing\n\n$block',
+        expectedNotes: existing,
+      );
+    } on StorageFailure {
+      throw McpToolError(
+        'The notes changed while this call ran, so nothing was appended. '
+        'Try add_note again.',
+      );
+    }
+    d.invalidate();
+    note('add_note at ${isoLocal(DateTime.now())}');
+    unawaited(s.onChanged());
+    return objectJson({
+      'added': true,
+      'meeting_id': m.id,
+      'heading': '## Copilot ($stamp)',
+      'note':
+          'Appended under its own heading; existing notes were not changed. '
+          'This server cannot remove it.',
+    });
+  }
+
+  Future<String> _requestSummary(Map<String, Object?> a) async {
+    final m = await d.meeting(a['meeting_id']);
+    final autopilot = s.autopilot();
+    final settings = s.settings();
+    if (autopilot == null || settings == null) {
+      throw McpToolError(
+        'Voice Weave is still starting. Try again in a few seconds.',
+      );
+    }
+    if (autopilot.isBusy) {
+      throw McpToolError(
+        'A summary job is already running (${autopilot.status.stage.name}). '
+        'Only one runs at a time; check status and call again when '
+        'summary_job.busy is false. Nothing was queued.',
+      );
+    }
+    final stats = await d.stats(m.id);
+    if (!stats.hasTranscript) {
+      throw McpToolError(
+        '"${m.title}" has no transcript text to summarize, so nothing was '
+        'queued. get_meeting shows its status.',
+      );
+    }
+    final wanted = '${a['template_id'] ?? ''}'.trim();
+    var template = settings.template;
+    if (wanted.isNotEmpty) {
+      final found = settings.templates.where((t) => t.id == wanted);
+      if (found.isEmpty) {
+        throw McpToolError(
+          'No template has the id "$wanted". Ids come from list_templates.',
+        );
+      }
+      template = found.first;
+    }
+    unawaited(
+      autopilot
+          .rerun(
+            meetingId: m.id,
+            title: m.title,
+            startedAt: m.startedAt,
+            template: template,
+          )
+          .whenComplete(() async {
+            d.invalidate();
+            await s.onChanged();
+          }),
+    );
+    note('request_summary at ${isoLocal(DateTime.now())}');
+    return objectJson({
+      'queued': true,
+      'meeting_id': m.id,
+      'template': template.name,
+      'next':
+          'The summary job runs in the app. Check status (summary_job) or '
+          'call get_summary in a few minutes. If it fails, status shows the '
+          'reason.',
+    });
+  }
+}

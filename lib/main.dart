@@ -806,31 +806,19 @@ class _MainAppState extends State<MainApp> {
               // ticked commitments and records the outcome.
               {
                 final board = _commitmentsBoard!;
-                final seen = <String, McpMeeting>{};
+                final seen = <String, CopilotMeeting>{};
                 for (final i in board.items) {
                   if (!board.selected.contains(i.item.id)) continue;
-                  seen[i.meeting.id] = McpMeeting(
+                  seen[i.meeting.id] = CopilotMeeting(
                     id: i.meeting.id,
                     title: i.meeting.title,
                     startedAt: i.meeting.startedAt,
                     summary: true,
                     transcript: true,
-                    notes: false,
                   );
                 }
                 final r = await board.workWithCopilot(
-                  context: CopilotContext(
-                    meetings: [
-                      for (final m in seen.values)
-                        CopilotMeeting(
-                          id: m.id,
-                          title: m.title,
-                          startedAt: m.startedAt,
-                          summary: true,
-                          transcript: true,
-                        ),
-                    ],
-                  ),
+                  context: CopilotContext(meetings: seen.values.toList()),
                 );
                 File('/tmp/vw-session.txt').writeAsStringSync(
                   'problem=${r.problem} files=${r.files}\n',
@@ -1080,7 +1068,17 @@ class _MainAppState extends State<MainApp> {
         await flow.close();
         return;
       }
-      unawaited(McpHost.instance.serveCurrent(store));
+      McpHost.instance.configure(
+        McpServices(
+          store: store,
+          settings: () => _aiSettings ?? aiSettings,
+          autopilot: () => _autopilot,
+          capture: () => _meetingCapture,
+          onChanged: () async => _commitmentsBoard?.load(),
+          appVersion: McpHost.readAppVersion,
+        ),
+      );
+      unawaited(McpHost.instance.start());
       setState(() {
         _store = store;
         _memory = MemoryController(store);

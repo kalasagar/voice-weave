@@ -28,8 +28,15 @@ One place for every cap, timeout and automatic stop. "Status" says what I did th
 | Local model request | `local_model_client.dart:224` | 3 min | Same. |
 | Processing queue retry | `processing_queue.dart:91` | Retries every 30 s | Fine. |
 | Startup recovery of dictations | `main.dart` (`_recoverUnfinishedDictations`) | Last 24 hours, 10 items | Fine. |
-| Copilot MCP session | `mcp_host.dart` | 12 hours; session folders swept after 1 day | Fine. |
-| MCP read tools | `mcp_host.dart` | transcript chunk 400 lines, search 50 hits, 5 proposed commitments per session | Chunking only protects Copilot's context. The proposal cap is a safety limit. |
+| MCP server pagination | `mcp_tools_read.dart` (`pageLimit`) | Default 50 rows per call, at most 200 per call. No limit on how far a client pages with `next_cursor`. Applies to meetings, commitments, people, search hits, transcript rows, dictations and vocabulary. | Per-call size only protects the model's context window. Raise the 200 if you want bigger pages. |
+| MCP transcript search | `mcp_tools_read.dart` (`_search`) | Without a meeting id, date range or speaker, the app's fast text index is used and it returns its 100 best matches; the answer says so. With any of those filters, transcripts are read exhaustively. | The index cap is a safety bound on one query. The exhaustive path is slower on a long history. |
+| MCP digest | `mcp_tools_read.dart` (`_digest`) | Counts are complete; each list shows 50 rows | Display only. |
+| MCP proposed commitments | `mcp_tools_write.dart` | 30 per 10 minutes across all sessions; text up to 300 characters, owner up to 80 | A flood guard for the Inbox, not a cap on the total. A verbatim quote is always required. |
+| MCP notes | `mcp_tools_write.dart` | One appended note up to 10 000 characters | Appends only; split longer text across calls. |
+| MCP summary jobs | `meeting_autopilot.dart` | One at a time; a second request is refused until the first ends | The app's own summary job is single-flight. |
+| MCP read caches | `mcp_data.dart` | Meeting and commitment lists 20 s, per-meeting facts and notes 2 min, one transcript 30 s; cleared by every MCP write | Reads can lag an edit made in the app by up to the cache time. |
+| MCP call log | `mcp_host.dart` | `~/Library/Logs/VoiceWeave/mcp.log`, rotated once to `mcp.log.1` at about 5 MB. Tool, ids, timing and size, never content | A debugging aid. |
+| MCP socket | `mcp_host.dart` | No expiry. Served from app start while the app runs; the server answers calls only while Settings, "Local MCP server", is on | Replaces the 12-hour session sockets of 2.3. |
 | Speech backlog | `ParakeetPcmSession.swift` (`maxBufferedSamples`) | Fails with "fell behind" if audio arrives faster than it is transcribed | Backpressure. Raise it if you see that error. |
 | Page sizes | `encrypted_meeting_store.dart` | 25 rows per page; audio batch 1 MiB, 128 chunks | Internal paging; nothing is lost. |
 | Single audio chunk | `core/audio.dart:4`, `PcmChunkEncoder.swift:43` | 256 KB | Internal; not a length limit. |

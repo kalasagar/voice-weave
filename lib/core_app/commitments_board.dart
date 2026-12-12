@@ -194,8 +194,9 @@ class CommitmentsBoard extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Opens a Copilot session for the selected commitments, with each
-  /// meeting's files attached. Returns a readable problem, or null.
+  /// Opens a Copilot session for the selected commitments. The session reads
+  /// the meetings through the MCP server; the ticked material is published as
+  /// its get_selection context. Returns a readable problem, or null.
   Future<({String? problem, int files})> workWithCopilot({
     CopilotContext context = const CopilotContext(),
   }) async {
@@ -214,7 +215,6 @@ class CommitmentsBoard extends ChangeNotifier {
         _store,
         chosen,
         context: context,
-        onChanged: load,
       );
       selected.clear();
       notifyListeners();

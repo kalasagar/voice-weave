@@ -289,8 +289,8 @@ class CommitmentsController extends ChangeNotifier {
   Future<String?> openCopilotSession() async {
     try {
       await launcher.openCopilotSession(_store, [
-        // This older list has no meeting at hand; the Focus page attaches
-        // the meeting files.
+        // This older list has no meeting at hand; the Focus page chooses
+        // the meeting material.
         for (final item in selectedItems)
           (
             item: item,
