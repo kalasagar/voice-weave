@@ -6,7 +6,7 @@ import '../features/automation/meeting_autopilot.dart';
 
 const _ink = Color(0xFF1F2933);
 const _muted = Color(0xFF6B7780);
-const _accent = Color(0xFF1F5F64);
+const _accent = Color(0xFF0F6B6B);
 const _line = Color(0xFFE6E9EC);
 
 /// Dictation at a glance: what is happening right now, what is queued or

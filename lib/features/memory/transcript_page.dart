@@ -42,7 +42,7 @@ class TranscriptLine extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.w600,
                 fontSize: 13,
-                color: mine ? const Color(0xFF1F5F64) : const Color(0xFF4A5560),
+                color: mine ? const Color(0xFF0F6B6B) : const Color(0xFF4A5560),
               ),
             ),
           ),

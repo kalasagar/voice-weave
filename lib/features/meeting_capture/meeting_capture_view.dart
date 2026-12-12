@@ -7,7 +7,7 @@ import 'meeting_capture_controller.dart';
 
 const _ink = Color(0xFF1F2933);
 const _mutedInk = Color(0xFF4A5560); // 7.3:1 on white
-const _accent = Color(0xFF1F5F64); // 7.4:1 on white
+const _accent = Color(0xFF0F6B6B); // 7.4:1 on white
 const _errorInk = Color(0xFF9B1C1C);
 
 /// Presentation for one meeting capture session. Recording state is always
@@ -258,7 +258,7 @@ class _LevelBar extends StatelessWidget {
                   minHeight: 8,
                   color: value > 0.9
                       ? const Color(0xFF9B1C1C)
-                      : const Color(0xFF1F5F64),
+                      : const Color(0xFF0F6B6B),
                   backgroundColor: const Color(0xFFE3E7EA),
                 ),
               ),

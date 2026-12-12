@@ -11,7 +11,7 @@ import 'meeting_delete.dart';
 import '../features/memory/transcript_page.dart';
 
 const _muted = Color(0xFF6B7780);
-const _accent = Color(0xFF1F5F64);
+const _accent = Color(0xFF0F6B6B);
 
 /// The open meeting: title, three tabs, and the body of the chosen tab. Both
 /// new concepts use it; it holds only a tab choice and the notes field.
@@ -120,7 +120,7 @@ class _MeetingDetailState extends State<MeetingDetail> {
                   width: 72,
                   height: 72,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE0EEEE),
+                    color: const Color(0xFFDDEDEB),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: const Icon(

@@ -127,7 +127,7 @@ class _MeetingSummaryTabState extends State<MeetingSummaryTab> {
         final working =
             stage == AutopilotStage.summarizing ||
             stage == AutopilotStage.transcribing;
-        const accent = Color(0xFF1F5F64);
+        const accent = Color(0xFF0F6B6B);
         const muted = Color(0xFF6B7780);
         final templateName = _template.name;
         return SingleChildScrollView(
@@ -174,7 +174,7 @@ class _MeetingSummaryTabState extends State<MeetingSummaryTab> {
                         vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFE0EEEE),
+                        color: const Color(0xFFDDEDEB),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Row(
@@ -277,7 +277,7 @@ class _MeetingSummaryTabState extends State<MeetingSummaryTab> {
     ),
     child: Column(
       children: [
-        const Icon(Icons.auto_awesome, size: 30, color: Color(0xFF1F5F64)),
+        const Icon(Icons.auto_awesome, size: 30, color: Color(0xFF0F6B6B)),
         const SizedBox(height: 10),
         Text(
           working ? 'Writing the summary…' : 'No summary yet',
@@ -374,7 +374,7 @@ class _SummaryText extends StatelessWidget {
                             style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFF1F5F64),
+                              color: Color(0xFF0F6B6B),
                             ),
                           ),
                       ],
