@@ -227,7 +227,7 @@ class _MeetingsPageState extends State<MeetingsPage> {
               children: [
                 Container(
                   width: 330,
-                  color: const Color(0xFFF8FAFB),
+                  color: const Color(0xFFF8F6F1),
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                   child: ListView(children: children),
                 ),

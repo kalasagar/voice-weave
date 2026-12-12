@@ -342,7 +342,7 @@ class _FocusPageState extends State<FocusPage> {
       child: Column(
         children: [
           Container(
-            color: const Color(0xFFFAFBFC),
+            color: const Color(0xFFFAF8F4),
             padding: const EdgeInsets.fromLTRB(10, 4, 14, 4),
             child: Row(
               children: [
@@ -614,8 +614,10 @@ class _FocusPageState extends State<FocusPage> {
   static String _bucket(BoardItem e) {
     final due = e.item.dueAt;
     if (due != null) {
-      final d = due.difference(DateTime.now()).inDays;
-      return due.isBefore(DateTime.now()) && d < 0
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final d = DateTime(due.year, due.month, due.day).difference(today).inDays;
+      return due.isBefore(now)
           ? 'Overdue'
           : d <= 0
           ? 'Today'
@@ -680,6 +682,7 @@ class _FocusPageState extends State<FocusPage> {
                   label: const Text('Nudge all'),
                   onPressed: () async {
                     for (final e in entry.value) {
+                      if (!mounted) return;
                       await _startNudge(entry.key, e);
                     }
                   },
@@ -692,7 +695,9 @@ class _FocusPageState extends State<FocusPage> {
   Widget _selectionBar(CommitmentsBoard board) {
     final chosen = [
       for (final i in board.items)
-        if (board.selected.contains(i.item.id)) i,
+        if (board.selected.contains(i.item.id) &&
+            (i.stage == (_mine ? Stage.mine : Stage.followUp)))
+          i,
     ];
     Widget btn(String label, VoidCallback tap, {bool primary = false}) =>
         TextButton(
@@ -824,7 +829,7 @@ class _FocusPageState extends State<FocusPage> {
     margin: const EdgeInsets.fromLTRB(36, 8, 6, 6),
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: const Color(0xFFF4F8FA),
+      color: const Color(0xFFF5F3EE),
       borderRadius: BorderRadius.circular(12),
       border: Border.all(color: line),
     ),
@@ -894,6 +899,7 @@ class _FocusPageState extends State<FocusPage> {
       );
       return;
     }
+    if (!mounted) return;
     final d = _Draft()..busy = true;
     setState(() => _drafts[e.item.id] = d);
     try {
@@ -1080,7 +1086,7 @@ class _FocusPageState extends State<FocusPage> {
                 margin: const EdgeInsets.only(top: 6),
                 padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF7F9FA),
+                  color: const Color(0xFFF8F6F1),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: line),
                 ),

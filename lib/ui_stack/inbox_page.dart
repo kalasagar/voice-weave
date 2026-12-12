@@ -65,6 +65,8 @@ class InboxPage extends StatelessWidget {
         }
         final main = <Widget>[
           _actions(board),
+          if (!s.capture.state.isActive && _recordingStart != null)
+            ..._clearStart(),
           if (s.capture.state.isActive) ...[
             _LiveCard(
               key: const ValueKey('live'),
@@ -475,7 +477,12 @@ class _NeedsLookCard extends StatelessWidget {
             ),
           ),
           for (final e in group)
-            _ReviewRow(services: s, entry: e, onOpen: () => onOpenSource(e)),
+            _ReviewRow(
+              key: ValueKey(e.item.id),
+              services: s,
+              entry: e,
+              onOpen: () => onOpenSource(e),
+            ),
         ],
       ),
     );
@@ -484,6 +491,7 @@ class _NeedsLookCard extends StatelessWidget {
 
 class _ReviewRow extends StatelessWidget {
   const _ReviewRow({
+    super.key,
     required this.services,
     required this.entry,
     required this.onOpen,
@@ -610,10 +618,18 @@ class _LiveCard extends StatefulWidget {
   State<_LiveCard> createState() => _LiveCardState();
 }
 
+DateTime? _recordingStart;
+
+List<Widget> _clearStart() {
+  _recordingStart = null;
+  return const [];
+}
+
 class _LiveCardState extends State<_LiveCard> {
   static const _bars = 36;
-  final _start = DateTime.now();
-  final _levels = List<double>.filled(_bars, 0);
+  // Survives leaving and re-entering the Inbox while a call is recording.
+  late final DateTime _start = _recordingStart ??= DateTime.now();
+  final _levels = List<double>.filled(_bars, 0, growable: true);
   Timer? _tick;
 
   @override
@@ -956,7 +972,7 @@ class CommitmentsRail extends StatelessWidget {
 
         return Container(
           width: 300,
-          color: const Color(0xFFF1F3F4),
+          color: const Color(0xFFEDEAE2),
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
           child: Column(
             children: [

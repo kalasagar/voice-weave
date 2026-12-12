@@ -54,15 +54,16 @@ class _PaletteState extends State<_Palette> {
         : widget.actions
               .where((a) => a.label.toLowerCase().contains(q.toLowerCase()))
               .toList();
-    return [
-      ...hits,
-      if (q.isNotEmpty)
-        PaletteAction(
-          'Search meetings for “$q”',
-          Icons.search,
-          () => widget.onSearch(q),
-        ),
-    ];
+    // Enter on typed text searches, as the old search field did; commands
+    // stay below it and are one arrow-key away.
+    final search = q.length >= 2
+        ? PaletteAction(
+            'Search meetings for “$q”',
+            Icons.search,
+            () => widget.onSearch(q),
+          )
+        : null;
+    return [?search, ...hits];
   }
 
   void _run(PaletteAction a) {
@@ -122,7 +123,7 @@ class _PaletteState extends State<_Palette> {
               ),
               const Divider(height: 1),
               ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 380),
+                constraints: const BoxConstraints(maxHeight: 520),
                 child: ListView(
                   shrinkWrap: true,
                   padding: const EdgeInsets.all(8),

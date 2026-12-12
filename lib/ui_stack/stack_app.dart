@@ -622,12 +622,12 @@ class _StackAppState extends State<StackApp> {
       case 'settings':
         return SettingsBody(services: s);
       default:
-        return _withRail(
-          InboxPage(
-            services: s,
-            onOpenSource: _openSource,
-            onShowRejected: () => setState(() => _page = 'rejected'),
-          ),
+        // The inbox carries its own "This week" column, so the shared
+        // commitments rail would only repeat it.
+        return InboxPage(
+          services: s,
+          onOpenSource: _openSource,
+          onShowRejected: () => setState(() => _page = 'rejected'),
         );
     }
   }

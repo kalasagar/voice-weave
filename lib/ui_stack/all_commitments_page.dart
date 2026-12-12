@@ -136,10 +136,12 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
             children: [
               _activityCard(),
               const SizedBox(height: 14),
-              Row(
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _filterBar(),
-                  const SizedBox(width: 12),
                   SegmentedButton<_Group>(
                     showSelectedIcon: false,
                     segments: const [
@@ -155,7 +157,6 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
                     selected: {_group},
                     onSelectionChanged: (s) => setState(() => _group = s.first),
                   ),
-                  const Spacer(),
                   SizedBox(
                     width: 300,
                     child: TextField(
@@ -436,7 +437,7 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
                       Pill(
                         _statusLabel(item.status),
                         color: muted,
-                        fill: const Color(0xFFF1F3F4),
+                        fill: const Color(0xFFEDEAE2),
                       ),
                     ],
                   ),

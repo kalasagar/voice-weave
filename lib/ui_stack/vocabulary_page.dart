@@ -323,7 +323,7 @@ class _VocabularyPageState extends State<VocabularyPage> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF1F3F5),
+                            color: const Color(0xFFEDEAE2),
                             border: Border.all(color: line),
                             borderRadius: BorderRadius.circular(7),
                           ),
@@ -500,7 +500,7 @@ class _VocabularyPageState extends State<VocabularyPage> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF1F3F5),
+                  color: const Color(0xFFEDEAE2),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(

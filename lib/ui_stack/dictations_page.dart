@@ -334,7 +334,7 @@ class _DictationsPageState extends State<DictationsPage> {
                         margin: const EdgeInsets.only(top: 6),
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF1F3F5),
+                          color: const Color(0xFFEDEAE2),
                           borderRadius: BorderRadius.circular(7),
                         ),
                         child: SelectableText(

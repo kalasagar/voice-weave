@@ -167,7 +167,7 @@ class _PreparePageState extends State<PreparePage> {
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: const Color(0xFFF1F3F5),
+          color: const Color(0xFFEDEAE2),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(

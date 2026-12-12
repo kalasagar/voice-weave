@@ -153,7 +153,7 @@ class DictationPage extends StatelessWidget {
           1 => ('\u2713 ', green, const Color(0x1F1B7F3B)),
           2 => ('\u2026 ', accent, soft),
           3 => ('\u2715 ', red, const Color(0x1FB3261E)),
-          _ => ('', muted, const Color(0xFFF1F3F5)),
+          _ => ('', muted, const Color(0xFFEDEAE2)),
         };
         return Padding(
           padding: const EdgeInsets.only(right: 4),
