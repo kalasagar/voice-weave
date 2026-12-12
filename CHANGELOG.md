@@ -3,7 +3,7 @@
 ## 2.4.1
 
 ### Changed
-- The MCP server is now named `VoiceWeave` and its tools are PascalCase (`VoiceWeaveGetMeeting`, `VoiceWeaveSearch`, and so on). Re-add it from Settings, or run `copilot mcp remove voiceweave` and `copilot mcp add VoiceWeave`.
+- The MCP server is named `VoiceWeave` and its tools have short readable names (`GetMeeting`, `ListMeetings`, `Search`, ...); Copilot already shows the server name, so it is not repeated in each tool. Clients that support it show display titles such as "Get Meeting". Re-add the server from Settings, or run `copilot mcp remove voiceweave` and `copilot mcp add VoiceWeave`.
 
 ## 2.4.0
 
@@ -11,7 +11,7 @@
 - The local MCP server is now app-wide and always on. Any Copilot session can ask Voice Weave about your meetings, summaries, transcripts (as turns or lines), commitments, people, dictations and search across all of them, whether or not you started it from Focus. One stable socket replaces the per-session ones; existing registrations keep working.
 - Work with Copilot no longer writes meeting files. The session reads through the MCP: Focus tells it which commitments you chose and which summary, transcript and notes you ticked, and it reads the rest as needed. "Files attached" now means material the session is pointed at.
 - Copilot can propose commitments (checked against the transcript), change a commitment's status, append a note and ask for a new summary. It cannot read audio, delete anything or send anything. Calls are logged without content in `~/Library/Logs/VoiceWeave/mcp.log`.
-- The MCP server is now named `VoiceWeave` and every tool is PascalCase (`VoiceWeaveGetStatus`, `VoiceWeaveListMeetings`, `VoiceWeaveSearch`, ...), matching the LinkedIn Signals convention. Argument and result field names are unchanged. A `voiceweave` entry from earlier builds shows as out of date in Settings; Add to Copilot replaces it.
+- The MCP server is now named `VoiceWeave` and every tool is PascalCase (`GetStatus`, `ListMeetings`, `Search`, ...), matching the LinkedIn Signals convention. Argument and result field names are unchanged. A `voiceweave` entry from earlier builds shows as out of date in Settings; Add to Copilot replaces it.
 
 ### Added
 - Settings > General > Local MCP server switch (on by default), and a clearer Voice Weave in Copilot row that shows whether the registration is current, older or out of date.

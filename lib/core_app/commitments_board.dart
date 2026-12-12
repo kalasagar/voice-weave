@@ -196,7 +196,7 @@ class CommitmentsBoard extends ChangeNotifier {
 
   /// Opens a Copilot session for the selected commitments. The session reads
   /// the meetings through the MCP server; the ticked material is published as
-  /// its VoiceWeaveGetSelection context. Returns a readable problem, or null.
+  /// its GetSelection context. Returns a readable problem, or null.
   Future<({String? problem, int files})> workWithCopilot({
     CopilotContext context = const CopilotContext(),
   }) async {

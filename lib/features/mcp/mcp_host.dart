@@ -65,7 +65,7 @@ class McpHost {
     _write = McpWriteTools(services, data, (n) => _lastNote = n);
   }
 
-  /// Records what the user pointed a new Copilot session at, so VoiceWeaveGetSelection
+  /// Records what the user pointed a new Copilot session at, so GetSelection
   /// can report it. Context only: it never limits what the tools return.
   void setSelection(McpSelection selection) => _selection = selection;
 
@@ -151,7 +151,11 @@ class McpHost {
         return _ok(id, {
           'protocolVersion': params['protocolVersion'] ?? '2024-11-05',
           'capabilities': {'tools': {}},
-          'serverInfo': {'name': mcpServerName, 'version': mcpServerVersion},
+          'serverInfo': {
+          'name': mcpServerName,
+          'title': mcpServerTitle,
+          'version': mcpServerVersion,
+        },
           'instructions': mcpInstructions,
         });
       case 'ping':
@@ -266,7 +270,7 @@ class McpHost {
       final ids = [
         for (final k in const ['meeting_id', 'id'])
           if (args[k] != null && '${args[k]}'.length <= 64) '$k=${args[k]}',
-        if (tool == 'VoiceWeaveSetCommitmentStatus' && args['status'] != null)
+        if (tool == 'SetCommitmentStatus' && args['status'] != null)
           'status=${args['status']}',
       ].join(' ');
       file.writeAsStringSync(

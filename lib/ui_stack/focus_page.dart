@@ -74,7 +74,7 @@ class _FocusPageState extends State<FocusPage> {
   }
 
   /// Material chosen per meeting: 'summary', 'transcript', 'notes'. The
-  /// session reads it through the MCP (VoiceWeaveGetSelection reports what was ticked).
+  /// session reads it through the MCP (GetSelection reports what was ticked).
   /// Summary is ticked by default; nothing else is chosen unless you tick it.
   final _attach = <String, Set<String>>{};
 

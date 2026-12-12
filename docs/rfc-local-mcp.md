@@ -16,40 +16,40 @@ Copilot CLI --stdio--> vw-mcp-shim <socket> --unix socket--> Voice Weave app -->
 - Answers carry an untrusted-data frame. Lists are JSON with `next_cursor`; transcripts are text with line numbers and `mm:ss`.
 
 ## Launch from Focus
-Nothing from the meetings is written to disk. The launcher publishes the selection (commitment ids, meetings, which of summary, transcript and notes were ticked) as `VoiceWeaveGetSelection`, writes `.mcp.json` and `prompt.txt`, and opens Terminal. The first message says, in plain words: you have the VoiceWeave MCP tools; call `VoiceWeaveGetSelection` first for the commitments to work on and the material I pointed you at; read details with `VoiceWeaveGetMeeting`, `VoiceWeaveGetSummary` and `VoiceWeaveGetTranscript` only as needed; then follow my request. The selection is context, never a limit.
+Nothing from the meetings is written to disk. The launcher publishes the selection (commitment ids, meetings, which of summary, transcript and notes were ticked) as `GetSelection`, writes `.mcp.json` and `prompt.txt`, and opens Terminal. The first message says, in plain words: you have the VoiceWeave MCP tools; call `GetSelection` first for the commitments to work on and the material I pointed you at; read details with `GetMeeting`, `GetSummary` and `GetTranscript` only as needed; then follow my request. The selection is context, never a limit.
 
 ## Tools
 Read:
 
 | Tool | Returns |
 |---|---|
-| `VoiceWeaveGetStatus` | App version, recording now, counts, newest meeting, summary job state, tool names, what the server cannot do. |
-| `VoiceWeaveListMeetings` | Filter by `since`, `until`, `title_contains`, `speaker`, `template`, `status`, `has_open_commitments`; sort; cursor paging. |
-| `VoiceWeaveGetMeeting` | Metadata, latest summary, notes, commitments and a transcript outline. |
-| `VoiceWeaveGetSummary` | The latest or every summary of a meeting. |
-| `VoiceWeaveGetTranscript` | Turns or lines with line numbers and times, from a line, a time or a cursor, optionally one speaker. |
-| `VoiceWeaveSearch` | Ranked hits across transcript, summary, notes and commitments. |
-| `VoiceWeaveListCommitments`, `VoiceWeaveGetCommitment` | Filter by status, owner, meeting, dates, overdue, text, direction; full detail with sources. |
-| `VoiceWeaveListPeople` | Owners with open and waiting counts, oldest waiting age, last meeting. |
-| `VoiceWeaveGetDigest` | Day, week or custom rollup: meetings, new, closed and overdue commitments, who the user waits on, meetings needing attention. |
-| `VoiceWeaveGetLiveRecording` | Elapsed time and recent live lines while recording. |
-| `VoiceWeaveListDictations`, `VoiceWeaveGetDictation` | Dictations. |
-| `VoiceWeaveListTemplates`, `VoiceWeaveListVocabulary` | Summary templates; personal vocabulary. |
-| `VoiceWeaveGetSelection` | What Focus last pointed a session at. |
+| `GetStatus` | App version, recording now, counts, newest meeting, summary job state, tool names, what the server cannot do. |
+| `ListMeetings` | Filter by `since`, `until`, `title_contains`, `speaker`, `template`, `status`, `has_open_commitments`; sort; cursor paging. |
+| `GetMeeting` | Metadata, latest summary, notes, commitments and a transcript outline. |
+| `GetSummary` | The latest or every summary of a meeting. |
+| `GetTranscript` | Turns or lines with line numbers and times, from a line, a time or a cursor, optionally one speaker. |
+| `Search` | Ranked hits across transcript, summary, notes and commitments. |
+| `ListCommitments`, `GetCommitment` | Filter by status, owner, meeting, dates, overdue, text, direction; full detail with sources. |
+| `ListPeople` | Owners with open and waiting counts, oldest waiting age, last meeting. |
+| `GetDigest` | Day, week or custom rollup: meetings, new, closed and overdue commitments, who the user waits on, meetings needing attention. |
+| `GetLiveRecording` | Elapsed time and recent live lines while recording. |
+| `ListDictations`, `GetDictation` | Dictations. |
+| `ListTemplates`, `ListVocabulary` | Summary templates; personal vocabulary. |
+| `GetSelection` | What Focus last pointed a session at. |
 
 Write (always available while the server is on):
 
 | Tool | Effect |
 |---|---|
-| `VoiceWeaveProposeCommitment` | Adds a `proposed` commitment with a verified verbatim quote; duplicates refused; rate-limited. |
-| `VoiceWeaveSetCommitmentStatus` | Sets open, mine, followup, done or dropped; returns the previous status. |
-| `VoiceWeaveAddNote` | Appends under a dated "Copilot" heading. |
-| `VoiceWeaveRequestSummary` | Queues the app's own summary job. |
+| `ProposeCommitment` | Adds a `proposed` commitment with a verified verbatim quote; duplicates refused; rate-limited. |
+| `SetCommitmentStatus` | Sets open, mine, followup, done or dropped; returns the previous status. |
+| `AddNote` | Appends under a dated "Copilot" heading. |
+| `RequestSummary` | Queues the app's own summary job. |
 
 Not available, and said so in the tool descriptions: audio, deletion, sending, recording control, status history, source application, a failed-meeting status, semantic search.
 
 ## Failure surface
-App not running: the shim lists the tools and every call returns "Voice Weave is not running." Server switched off in Settings: calls return an error naming the switch. Every other error says what failed, why and the next action (an unknown id points to the tool that lists ids; a stale cursor says to restart paging; a quote that is not verbatim says to copy it from `VoiceWeaveGetTranscript`).
+App not running: the shim lists the tools and every call returns "Voice Weave is not running." Server switched off in Settings: calls return an error naming the switch. Every other error says what failed, why and the next action (an unknown id points to the tool that lists ids; a stale cursor says to restart paging; a quote that is not verbatim says to copy it from `GetTranscript`).
 
 ## Rollout and rollback
 The app never edits `~/.copilot/mcp-config.json` itself; Settings runs `copilot mcp add` and `copilot mcp remove`. Rollback: Remove in Settings, or turn off "Local MCP server".

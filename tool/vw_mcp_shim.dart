@@ -44,7 +44,11 @@ Map<String, Object?>? _offlineReply(String line) {
       return ok({
         'protocolVersion': params['protocolVersion'] ?? '2024-11-05',
         'capabilities': {'tools': {}},
-        'serverInfo': {'name': mcpServerName, 'version': mcpServerVersion},
+        'serverInfo': {
+          'name': mcpServerName,
+          'title': mcpServerTitle,
+          'version': mcpServerVersion,
+        },
         'instructions': mcpInstructions,
       });
     case 'ping':

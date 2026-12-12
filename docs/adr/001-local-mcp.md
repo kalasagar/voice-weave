@@ -2,7 +2,7 @@
 
 Status: superseded by ADR 002 (app-wide MCP). Kept as the record of the scoped, per-session model. Decision owner: the operator.
 
-Note: the server and tool names below are the pre-2.4.0 ones. From 2.4.0 the server is `VoiceWeave` and tools are PascalCase (`VoiceWeaveGetStatus`, `VoiceWeaveSearch`, ...).
+Note: the server and tool names below are the pre-2.4.0 ones. From 2.4.0 the server is `VoiceWeave` and tools are PascalCase (`GetStatus`, `Search`, ...).
 
 
 ## Context
@@ -21,7 +21,7 @@ B. The app listens on one Unix socket per Copilot session, inside a 0700 folder.
 Read-only in phase 1. Never audio. Scope is enforced in the app, not by the session. Meeting text is returned inside explicit "untrusted data" framing. Transcript reads are chunked and size-capped. Every call is logged (tool and ids, never content) to `~/Library/Logs/VoiceWeave/mcp.log`. Sockets close on app quit and after 12 hours; stale sockets and old session folders are swept at launch. No plaintext meeting files are written to disk.
 
 ## Consequences
-The app must be running, so a session shows a clear "Voice Weave is not running" error otherwise. Phase 2 (built): `VoiceWeaveProposeCommitment` needs a line number and a verbatim quote that is checked against the transcript, lands as `proposed` in the Inbox, and is capped at 5 per session. There is no update or delete tool.
+The app must be running, so a session shows a clear "Voice Weave is not running" error otherwise. Phase 2 (built): `ProposeCommitment` needs a line number and a verbatim quote that is checked against the transcript, lands as `proposed` in the Inbox, and is capped at 5 per session. There is no update or delete tool.
 
 Fallback: while Copilot blocks the live tools (registry policy 403), sessions also get a private folder of the attached files, swept after a day. Turn it off once the policy allows the server.
 
