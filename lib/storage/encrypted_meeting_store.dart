@@ -3789,10 +3789,13 @@ Database _openDatabase(String path, String key, {bool create = false}) {
     db.execute('PRAGMA foreign_keys = ON');
     db.execute('PRAGMA temp_store = MEMORY');
     return db;
-  } catch (_) {
+  } catch (e) {
     if (db != null) _closeDatabase(db);
-    throw const StorageFailure(
-      'The encrypted database could not be opened. Check the key and restore a backup if needed.',
+    // The cause (an SQLite code or a failed cipher check) never holds meeting
+    // content, and without it a locked database looks like a bad key.
+    final cause = e is StorageFailure ? e.message : '${e.runtimeType}: $e';
+    throw StorageFailure(
+      'The encrypted database could not be opened ($cause). Check the key and restore a backup if needed.',
     );
   }
 }
