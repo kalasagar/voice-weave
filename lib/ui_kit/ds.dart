@@ -133,58 +133,27 @@ class CommitmentLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final item = entry.item;
     final due = dueLabel(item.dueAt);
-    final trailing = switch (item.status) {
-      'proposed' => [
-        roundIcon(
-          Icons.check,
-          green,
-          'Accept',
-          () => board.setStatus(item, 'open'),
-        ),
-        const SizedBox(width: 8),
-        roundIcon(
-          Icons.close,
-          red,
-          'Reject',
-          () => board.setStatusUndoable(
-            [item],
-            'dropped',
-            'Rejected 1 commitment',
+    final moves = movesFor(item.status);
+    final trailing = <Widget>[
+      for (var i = 0; i < moves.length; i++) ...[
+        if (i > 0) const SizedBox(width: 6),
+        switch (moves[i].status) {
+          'dropped' => roundIcon(
+            Icons.close,
+            red,
+            moves[i].label,
+            () => _go(moves[i]),
           ),
-        ),
-      ],
-      'open' => [
-        _assign('Me', () => board.setStatus(item, 'mine')),
-        const SizedBox(width: 6),
-        _assign('Follow up', () => board.setStatus(item, 'followup')),
-        const SizedBox(width: 8),
-        roundIcon(
-          Icons.close,
-          red,
-          'Reject',
-          () => board.setStatusUndoable(
-            [item],
-            'dropped',
-            'Rejected 1 commitment',
+          'done' || 'open' => roundIcon(
+            Icons.check,
+            green,
+            moves[i].label,
+            () => _go(moves[i]),
           ),
-        ),
+          _ => _assign(moves[i].label, () => _go(moves[i])),
+        },
       ],
-      'mine' || 'followup' => [
-        roundIcon(
-          Icons.check,
-          green,
-          'Mark done',
-          () => board.setStatus(item, 'done'),
-        ),
-      ],
-      'dropped' => [
-        OutlinedButton(
-          onPressed: () => board.setStatus(item, 'proposed'),
-          child: const Text('Restore'),
-        ),
-      ],
-      _ => const <Widget>[],
-    };
+    ];
     final muted_ = item.status == 'done' || item.status == 'dropped';
     return Container(
       decoration: const BoxDecoration(
@@ -245,6 +214,9 @@ class CommitmentLine extends StatelessWidget {
       ],
     );
   }
+
+  void _go(StatusMove m) =>
+      board.setStatusUndoable([entry.item], m.status, m.message);
 
   Widget _assign(String label, VoidCallback onTap) => OutlinedButton(
     style: OutlinedButton.styleFrom(

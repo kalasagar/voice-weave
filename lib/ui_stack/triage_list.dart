@@ -67,17 +67,8 @@ class _TriageListState extends State<TriageList> {
     } else if (k == LogicalKeyboardKey.keyK ||
         k == LogicalKeyboardKey.arrowUp) {
       setState(() => _index = (i - 1).clamp(0, items.length - 1));
-    } else if (k == LogicalKeyboardKey.keyA && item.item.status == 'proposed') {
-      board.setStatus(item.item, 'open');
-    } else if (k == LogicalKeyboardKey.keyR && item.item.status != 'dropped') {
-      board.setStatus(item.item, 'dropped');
-    } else if (k == LogicalKeyboardKey.keyM && item.item.status == 'open') {
-      board.setStatus(item.item, 'mine');
-    } else if (k == LogicalKeyboardKey.keyF && item.item.status == 'open') {
-      board.setStatus(item.item, 'followup');
-    } else if (k == LogicalKeyboardKey.keyD &&
-        (item.item.status == 'mine' || item.item.status == 'followup')) {
-      board.setStatus(item.item, 'done');
+    } else if (_moveForKey(item.item.status, k) case final move?) {
+      board.setStatusUndoable([item.item], move.status, move.message);
     } else if (k == LogicalKeyboardKey.space) {
       board.toggle(item.item.id);
       setState(() {});
@@ -290,7 +281,7 @@ class _TriageListState extends State<TriageList> {
 
   List<Widget> _buttons(item, bool selected) {
     final board = widget.services.board;
-    Widget b(String label, String key, Color c, String status) => Padding(
+    Widget b(StatusMove m, Color c) => Padding(
       padding: const EdgeInsets.only(left: 8),
       child: OutlinedButton(
         style: OutlinedButton.styleFrom(
@@ -301,29 +292,26 @@ class _TriageListState extends State<TriageList> {
             borderRadius: BorderRadius.circular(10),
           ),
         ),
-        onPressed: () => board.setStatus(item, status),
-        child: Text(selected ? '$label  $key' : label),
+        onPressed: () => board.setStatusUndoable([item], m.status, m.message),
+        child: Text(
+          selected && m.key.isNotEmpty ? '${m.label}  ${m.key}' : m.label,
+        ),
       ),
     );
-    switch (item.status) {
-      case 'proposed':
-        return [
-          b('Accept', 'A', green, 'open'),
-          b('Reject', 'R', red, 'dropped'),
-        ];
-      case 'open':
-        return [
-          b('Mine', 'M', accent, 'mine'),
-          b('Follow up', 'F', accent, 'followup'),
-          b('Reject', 'R', red, 'dropped'),
-        ];
-      case 'mine':
-      case 'followup':
-        return [b('Done', 'D', green, 'done')];
-      case 'dropped':
-        return [b('Restore', '', muted, 'proposed')];
-      default:
-        return const [];
-    }
+    return [
+      for (final m in movesFor(item.status))
+        b(
+          m,
+          m.status == 'dropped' ? red : (m.status == 'done' ? green : accent),
+        ),
+    ];
   }
+}
+
+/// The move whose shortcut letter matches [key] for an item in [status].
+StatusMove? _moveForKey(String status, LogicalKeyboardKey key) {
+  for (final m in movesFor(status)) {
+    if (m.key.isNotEmpty && key.keyLabel.toUpperCase() == m.key) return m;
+  }
+  return null;
 }

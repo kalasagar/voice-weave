@@ -513,84 +513,24 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
       );
 
   List<Widget> _actions(FollowUpItem item) {
-    final reject = roundIcon(
-      Icons.close,
-      red,
-      'Reject',
-      () => _set(item, 'dropped', 'Rejected 1 commitment'),
-    );
     const gap = SizedBox(width: 8);
-    switch (item.status) {
-      case 'proposed':
-        return [
-          roundIcon(
-            Icons.check,
-            green,
-            'Accept',
-            () => _set(item, 'open', 'Accepted 1 commitment'),
-          ),
-          gap,
-          reject,
-        ];
-      case 'open':
-        return [
-          _chipButton('Mine', () => _set(item, 'mine', 'Marked as yours')),
-          gap,
-          _chipButton(
-            'Follow up',
-            () => _set(item, 'followup', 'Moved to Follow up'),
-          ),
-          gap,
-          reject,
-        ];
-      case 'mine':
-        return [
-          _chipButton(
-            'Follow up',
-            () => _set(item, 'followup', 'Moved to Follow up'),
-          ),
-          gap,
-          roundIcon(
-            Icons.check,
-            green,
-            'Done',
-            () => _set(item, 'done', 'Marked done'),
-          ),
-          gap,
-          reject,
-        ];
-      case 'followup':
-        return [
-          _chipButton('Mine', () => _set(item, 'mine', 'Marked as yours')),
-          gap,
-          roundIcon(
-            Icons.check,
-            green,
-            'Done',
-            () => _set(item, 'done', 'Marked done'),
-          ),
-          gap,
-          reject,
-        ];
-      case 'done':
-        return [
-          _chipButton(
-            'Put back',
-            () => _set(item, 'mine', 'Put back in Mine'),
-            icon: Icons.undo,
-          ),
-        ];
-      case 'dropped':
-        return [
-          _chipButton(
-            'Put back',
-            () => _set(item, 'proposed', 'Put back to review'),
-            icon: Icons.undo,
-          ),
-        ];
-      default:
-        return const [];
-    }
+    final moves = movesFor(item.status);
+    return [
+      for (var i = 0; i < moves.length; i++) ...[
+        if (i > 0) gap,
+        _moveButton(item, moves[i]),
+      ],
+    ];
+  }
+
+  Widget _moveButton(FollowUpItem item, StatusMove m) {
+    void go() => _set(item, m.status, m.message);
+    return switch (m.status) {
+      'dropped' => roundIcon(Icons.close, red, m.label, go),
+      'done' => roundIcon(Icons.check, green, m.label, go),
+      'open' => roundIcon(Icons.check, green, m.label, go),
+      _ => _chipButton(m.label, go),
+    };
   }
 }
 

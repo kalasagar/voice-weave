@@ -16,6 +16,52 @@ import '../storage/encrypted_meeting_store.dart';
 /// not yet assigned), `mine`, `followup`, `done` and `dropped` (rejected).
 enum Stage { review, mine, followUp, rejected }
 
+/// One allowed status change. [key] is the keyboard shortcut ('' for none);
+/// [message] is the toast text that carries the Undo.
+class StatusMove {
+  const StatusMove(this.label, this.status, this.message, {this.key = ''});
+
+  final String label;
+  final String status;
+  final String message;
+  final String key;
+}
+
+const _moveAccept = StatusMove(
+  'Accept',
+  'open',
+  'Accepted 1 commitment',
+  key: 'A',
+);
+const _moveReject = StatusMove(
+  'Reject',
+  'dropped',
+  'Rejected 1 commitment',
+  key: 'R',
+);
+const _moveMine = StatusMove('Mine', 'mine', 'Marked as yours', key: 'M');
+const _moveFollowUp = StatusMove(
+  'Follow up',
+  'followup',
+  'Moved to Follow up',
+  key: 'F',
+);
+const _moveDone = StatusMove('Done', 'done', 'Marked done', key: 'D');
+const _moveRestore = StatusMove('Restore', 'proposed', 'Put back to review');
+
+/// The single source of truth for status changes, so every screen offers the
+/// same moves. Any decision can be reversed: done and rejected items can
+/// return to Mine, Follow up or review, and a rejection can be repeated.
+List<StatusMove> movesFor(String status) => switch (status) {
+  'proposed' => [_moveAccept, _moveReject],
+  'open' => [_moveMine, _moveFollowUp, _moveReject],
+  'mine' => [_moveFollowUp, _moveDone, _moveReject],
+  'followup' => [_moveMine, _moveDone, _moveReject],
+  'done' => [_moveMine, _moveFollowUp, _moveReject],
+  'dropped' => [_moveRestore, _moveMine, _moveFollowUp],
+  _ => const [],
+};
+
 class BoardItem {
   const BoardItem(this.item, this.meeting);
 
