@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.6.4
+
+### Fixed
+- The "Commitments" label in the side rail was cut off; it now fits.
+
+### Added
+- Unit tests for the commitment moves table (`flutter test`).
+- README and screenshots now show the Commitments page, the new Focus and meeting overview, and the stages a commitment moves through.
+
 ## 2.6.3
 
 ### Changed

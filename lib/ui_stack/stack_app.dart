@@ -205,13 +205,19 @@ class _StackAppState extends State<StackApp> {
                   children: [
                     Icon(icon, size: 21, color: on ? accent : muted),
                     const SizedBox(height: 3),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: on ? FontWeight.w600 : FontWeight.w500,
-                        color: on ? accent : muted,
+                    SizedBox(
+                      width: 58,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                            color: on ? accent : muted,
+                          ),
+                        ),
                       ),
                     ),
                   ],

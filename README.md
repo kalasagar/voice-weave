@@ -13,19 +13,19 @@
   <img alt="Platform" src="https://img.shields.io/badge/macOS-Apple%20silicon-1F5F64">
   <img alt="Built with" src="https://img.shields.io/badge/Flutter%20%2B%20Swift-0B5CF0">
   <img alt="Privacy" src="https://img.shields.io/badge/audio%20stays%20on%20your%20Mac-12D9C0">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.6-0F6B6B">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.6.4-0F6B6B">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey">
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/inbox.png" alt="The commitments inbox: one card per meeting, a tick or a cross for every proposed commitment, with the quote it came from" width="920">
+  <img src="assets/screenshots/inbox.png" alt="The inbox: one card per meeting, Keep or Drop for every proposed commitment, with the sentence it came from" width="920">
 </p>
 
 # Voice Weave
 
 **Conversations. Commitments. Action.**
 
-Every meeting tool gives you a transcript. The part that matters is what people agreed to do, and that is the part that quietly disappears. Voice Weave is built around that gap.
+Every meeting tool gives you a transcript. The part that matters is what people agreed to do, and that is the part that quietly disappears. Voice Weave is built around that gap, and around what happens next: every commitment can be kept, assigned, followed up, finished or rejected, and any of those can be undone.
 
 It listens from your Mac, transcribes on the device, writes the notes, and then does the thing other tools skip: it hands you a short **inbox of commitments**, each one tied to the sentence it came from. You decide in one click. Everything else already happened.
 
@@ -36,10 +36,10 @@ It listens from your Mac, transcribes on the device, writes the notes, and then 
 | **Record without a bot** | Captures the call from system audio. Zoom, Teams, Slack huddles, Meet in a browser tab, FaceTime, Webex, Discord. Nobody sees a "recorder joined" banner. |
 | **Transcribe on the device** | Speech recognition runs locally in a sandboxed worker with no network access, using models built for the Apple Neural Engine. |
 | **Decide once, then it runs itself** | Pick Ask, Always record or Never for each call app. After that: record, transcribe, title, summarize and extract commitments, with no clicks. |
-| **Commitments, not just notes** | A tick-or-cross inbox of who will do what, each line linked to its quote and timestamp. |
+| **Commitments, not just notes** | An inbox of who will do what, each line linked to the sentence and timestamp it came from. |
 | **Dictate anywhere** | Hold **Fn**, speak, release. Cleaned-up text lands at your cursor in whatever app you are using. |
 | **Nothing is lost** | Every recording is saved first, queued, and retried from the step that failed. |
-| **Act, don't just read** | Inbox shows only what needs a look; Focus lets you work through what is yours or waiting, by meeting, person or due date, and hands a selection to Copilot. ⌘K jumps anywhere. |
+| **Act, don't just read** | Inbox shows only what needs a look. Focus is the workbench for what is yours or waiting. Commitments lists everything by stage. Every screen offers the same moves, so a decision is never stuck: rejected and finished items can come back. A selection goes to Copilot in one click. ⌘K jumps anywhere. |
 | **Ask Copilot about everything** | A local MCP server (`VoiceWeave`) lets any Copilot CLI session search meetings, read transcripts and work with commitments. |
 | **Yours to shape** | Summary templates are plain markdown. Vocabulary teaches it your names. Use Copilot or a fully local model. |
 
@@ -58,13 +58,23 @@ It listens from your Mac, transcribes on the device, writes the notes, and then 
 
 ## Features
 
-### Inbox, Focus and All
+### Inbox, Focus and Commitments
 
-**Inbox** is auto-triaged: a receipt says what the app did for the newest meeting (template picked, commitments found, repeats merged), and one "Needs a look" card per meeting holds what still needs a decision. Keep or drop each line, or the whole meeting at once, undoable. Cards collapse; the newest starts open. A live recording card with a waveform shows while a call is being recorded.
+A commitment moves through a few stages: **Review** (the app found it), **Mine** or **Follow up** (you accepted it and said who acts), **Done**, or **Rejected**. Nothing is final. A Done or Rejected item can go back to Mine, Follow up or review, and every move shows an Undo.
+
+**Inbox** is auto-triaged: a receipt says what the app did for the newest meeting (template picked, commitments found, repeats merged), and one "Needs a look" card per meeting holds what still needs a decision. Keep or drop each line, or the whole meeting at once. Cards collapse; the newest starts open. A live recording card with a waveform shows while a call is being recorded.
+
+<p align="center">
+  <img src="assets/screenshots/focus.png" alt="Focus: Mine and Follow up grouped by meeting, with Today, Done and a Copilot panel" width="920">
+</p>
 
 **Focus** is the workbench for what you accepted. Mine and Follow up, grouped by meeting, person or due date, with a "waiting 5d" age on follow-ups, a progress thread, Pin to Today, Nudge (a drafted message) and Done. Tick any number of items and start a GitHub Copilot CLI session with them; the session loads your selection through the MCP server, so no meeting text is copied into files.
 
-**All** is every commitment, searchable, with a 7-day activity strip and Put back for Done and Rejected.
+<p align="center">
+  <img src="assets/screenshots/commitments.png" alt="Commitments: every commitment with a 7-day activity strip, stage tabs, and search" width="920">
+</p>
+
+**Commitments** is every commitment in one searchable list, with a 7-day activity strip, tabs for each stage, and grouping by meeting or person.
 
 When a meeting finishes processing, Voice Weave comes to the front on the Inbox. If you are recording another call, or turn it off in Settings, you get a notification instead.
 
@@ -92,7 +102,13 @@ Dictation works in every app. What sets it apart is what happens when something 
 
 ### Notes you can steer
 
-Each meeting opens on an **Overview**: the transcript with commitment lines highlighted next to the meeting's commitments and summary, plus a Work with Copilot button. The other tabs are **Summary, Notes, Transcript**. Summaries follow a template (general notes, customer call, design review, 1:1, incident review, or your own markdown file) and use a fixed, readable shape: In brief, Key points, Decisions, Action items, Open questions.
+Each meeting opens on an **Overview**: the transcript with commitment lines highlighted next to the meeting's commitments, each a round check you tick when done, with a "more" menu for the other moves, plus a Work with Copilot button.
+
+<p align="center">
+  <img src="assets/screenshots/meeting-overview.png" alt="A meeting overview: transcript with commitment lines highlighted, and the commitments beside it" width="920">
+</p>
+
+The other tabs are **Summary, Notes, Transcript**. Summaries follow a template (general notes, customer call, design review, 1:1, incident review, or your own markdown file) and use a fixed, readable shape: In brief, Key points, Decisions, Action items, Open questions.
 
 <p align="center">
   <img src="assets/screenshots/meeting-summary.png" alt="A meeting summary with timestamps linking back into the transcript" width="920">
@@ -156,7 +172,7 @@ No accounts. No analytics and nothing phoned home: the only log is a local, cont
 
 ## Status
 
-Version 2.6, tested on one Apple-silicon Mac. Working and used: dictation with a queue and history, meeting transcripts, Copilot and local summaries, the Inbox, Focus and All, speaker separation (including the room fallback), the local MCP server, call rules and the floating bar, vocabulary suggestions, Prepare. Not yet verified on a real call: rejoining a call to continue the meeting, the `RequestSummary` tool, and the Settings "Add to Copilot" row on a real config. Release builds are signed with a local certificate; Developer ID signing and notarization are not done. See `CHANGELOG.md` and `docs/ARCHITECTURE.md`.
+Version 2.6.4, tested on one Apple-silicon Mac. Working and used: dictation with a queue and history, meeting transcripts, Copilot and local summaries, the Inbox, Focus and Commitments, speaker separation (including the room fallback), the local MCP server, call rules and the floating bar, vocabulary suggestions, Prepare. Not yet verified on a real call: rejoining a call to continue the meeting, the `RequestSummary` tool, and the Settings "Add to Copilot" row on a real config. Release builds are signed with a local certificate; Developer ID signing and notarization are not done. See `CHANGELOG.md` and `docs/ARCHITECTURE.md`.
 
 <sub>Keywords: meeting notes, AI notetaker, meeting transcription, meeting action items, commitment tracking, follow-ups, voice dictation, push-to-talk, speech to text, Whisper, Parakeet, on-device AI, local-first, privacy-first, offline, no bot, macOS, Apple silicon, Flutter, Swift.</sub>
 

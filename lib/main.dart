@@ -913,6 +913,12 @@ class _MainAppState extends State<MainApp> {
                   mode: FileMode.append,
                 );
               }
+            case 'clearqueue':
+              // Throwaway database only: drops failed jobs so screenshots
+              // do not carry the queue warning.
+              for (final j in List.of(_queue!.failedJobs)) {
+                await _queue!.dismiss(j.kind, j.id);
+              }
             case 'tab':
               debugMeetingTab.value = int.parse(parts[1]);
             case 'filter':
