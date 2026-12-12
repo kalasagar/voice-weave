@@ -16,8 +16,8 @@ Selling point: "Vaani remembers your meetings. Voice Weave makes sure you act on
 - **After the last install the app stalled at start** until a Keychain prompt ("com.voiceweave.store") was answered; by 16:39 the socket was being served again. Re-check this after any new build.
 
 ## Decisions and corrections that must survive
-1. **Never push, open a PR or publish without explicit approval.** 43 local commits are not pushed; tags `v2.3.0` to `v2.6.1` are local only. The toolkit page and zip (repo `linkedin-sandbox/spogiri-toolkit`) still show 2.1.0; updating it needs a new PR and approval.
-2. **No LinkedIn association in the app, repo, signing or docs.** Sign with a personal Apple Developer ID later; the owner needs to supply the team ID (`[needs data: Developer ID name and team ID]`). Local signing stays until then.
+1. **Never push, open a PR or publish without explicit approval.** 43 local commits are not pushed; tags `v2.3.0` to `v2.6.1` are local only. The page and zip in the owner's separate work toolkit repo (named in the session's notes, not here) still show 2.1.0; updating them needs a new PR and approval.
+2. **No employer association in the app, repo, signing or docs.** Keep this file free of it too. Sign with a personal Apple Developer ID later; the owner needs to supply the team ID (`[needs data: Developer ID name and team ID]`). Local signing stays until then.
 3. **Design in HTML first, then build once.** Concept E (`~/personal/voice-weave-design/p-simplify/e/`) is the approved UI. Mock data only in repo, docs and screenshots.
 4. **MCP is app-wide and always on; no consent gates** on writes or dictations (owner decision, ADR 002). Keep the verbatim-quote check on `ProposeCommitment`. One switch only: "Local MCP server".
 5. **Telemetry covers only unproven features** and can be removed per stage once verified (ADR 003). Local only, no content.

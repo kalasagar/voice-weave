@@ -13,7 +13,7 @@ Raw history: available locally in the session folder; not copied here.
 | Installed app | `~/Applications/Voice Weave.app` 2.6.1, running; `server.sock` present with a 16:39 time |
 | Copilot config | `VoiceWeave` present in `~/.copilot/mcp-config.json` |
 | Release folder | zips 2.2.0 to 2.6.1 present |
-| Tracked files | no mention of LinkedIn outside vendored third-party code |
+| Tracked files | no employer name outside vendored third-party code |
 
 ## Reconciliation of claims
 | Earlier claim | Status now |
