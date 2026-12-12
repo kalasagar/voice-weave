@@ -4,14 +4,19 @@ import '../core_app/commitments_board.dart';
 import '../storage/encrypted_meeting_store.dart';
 
 /// Colours shared by every Voice Weave screen.
-const ink = Color(0xFF1F2933);
-const muted = Color(0xFF6B7780);
-const accent = Color(0xFF1F5F64);
-const soft = Color(0xFFE0EEEE);
-const line = Color(0xFFE6E9EC);
-const green = Color(0xFF1B7F3B);
-const red = Color(0xFFB3261E);
-const amber = Color(0xFFB26A00);
+const ink = Color(0xFF16201F);
+const muted = Color(0xFF5E6B69);
+const accent = Color(0xFF0F6B6B);
+const soft = Color(0xFFDDEDEB);
+const line = Color(0xFFE4E0D6);
+const green = Color(0xFF1B7A43);
+const red = Color(0xFFD9482B);
+const amber = Color(0xFFA8640A);
+const paper = Color(0xFFF5F3EE);
+const sideBg = Color(0xFFEDEAE2);
+const redSoft = Color(0xFFFBE6E0);
+const amberSoft = Color(0xFFF8ECD3);
+const greenSoft = Color(0xFFDFF1E5);
 
 /// A small rounded label.
 class Pill extends StatelessWidget {

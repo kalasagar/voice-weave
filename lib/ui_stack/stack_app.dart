@@ -262,7 +262,7 @@ class _StackAppState extends State<StackApp> {
       final recording = s.capture.state.isActive;
       return Container(
         width: labels ? 192 : 66,
-        color: const Color(0xFFF1F3F4),
+        color: const Color(0xFFEDEAE2),
         padding: const EdgeInsets.symmetric(vertical: 12),
         child: Column(
           children: [

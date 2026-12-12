@@ -2,10 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'presentation_state.dart';
 
-const _ink = Color(0xFF1F2933);
+const _ink = Color(0xFF16201F);
 const _mutedInk = Color(0xFF4A5560); // 7.3:1 on white
-const _accent = Color(0xFF1F5F64); // 7.4:1 on white
-const _surface = Color(0xFFF7F8F8);
+const _accent = Color(0xFF0F6B6B); // 7.4:1 on white
+const _surface = Color(0xFFF5F3EE);
 const _errorInk = Color(0xFF9B1C1C);
 
 /// Calm, restrained theme using system typography only.
@@ -27,7 +27,7 @@ ThemeData voiceWeaveTheme() {
     dividerTheme: const DividerThemeData(
       space: 1,
       thickness: 1,
-      color: Color(0xFFE6E9EC),
+      color: Color(0xFFE4E0D6),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
