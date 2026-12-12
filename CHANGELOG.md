@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.1
+
+### Added
+- Every meeting and person group in Inbox, Focus and All collapses and expands, with Collapse all / Expand all.
+- Voice Weave can be added to Copilot once (Settings > General > Local MCP server for Copilot). It then offers the meetings you attached in your last Work with Copilot session, read-only.
+
 ## 2.3.0
 
 ### Changed

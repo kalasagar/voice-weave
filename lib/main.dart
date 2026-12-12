@@ -1080,6 +1080,7 @@ class _MainAppState extends State<MainApp> {
         await flow.close();
         return;
       }
+      unawaited(McpHost.instance.serveCurrent(store));
       setState(() {
         _store = store;
         _memory = MemoryController(store);

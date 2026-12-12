@@ -41,6 +41,38 @@ class _FocusPageState extends State<FocusPage> {
   /// How the same list is grouped: 0 meeting, 1 person, 2 due.
   int _group = 0;
 
+  /// Collapsed group headers, keyed by tab, grouping and group key; kept in
+  /// memory so board reloads do not reopen them.
+  final _collapsed = <String>{};
+
+  String _gk(String key) => '${_mine ? 'm' : 'f'}$_group|$key';
+
+  /// Keys of the groups [_groups] would build, in the same shape.
+  List<String> _groupKeys(List<BoardItem> items) {
+    final pins = FocusPins.instance;
+    if (_group == 0 && _mine) {
+      final rest = {
+        for (final i in items)
+          if (!pins.isPinned(i.item.id)) i.meeting.id,
+      };
+      return [
+        if (items.any((i) => pins.isPinned(i.item.id))) _gk('today'),
+        for (final k in rest) _gk(k),
+      ];
+    }
+    return [
+      for (final k in {
+        for (final e in items)
+          _group == 2
+              ? _bucket(e)
+              : _group == 1
+              ? _owner(e)
+              : e.meeting.id,
+      })
+        _gk(k),
+    ];
+  }
+
   /// Files chosen per meeting: 'summary', 'transcript', 'notes'. Summary is
   /// ticked by default; nothing else is attached unless you choose it.
   final _attach = <String, Set<String>>{};
@@ -237,6 +269,22 @@ class _FocusPageState extends State<FocusPage> {
           groupTab('Due', 2),
         ]),
         const Spacer(),
+        if (ids.isNotEmpty)
+          TextButton(
+            onPressed: () => setState(() {
+              final keys = _groupKeys(tabItems);
+              if (keys.every(_collapsed.contains)) {
+                _collapsed.removeAll(keys);
+              } else {
+                _collapsed.addAll(keys);
+              }
+            }),
+            child: Text(
+              _groupKeys(tabItems).every(_collapsed.contains)
+                  ? 'Expand all'
+                  : 'Collapse all',
+            ),
+          ),
         if (_mine && planned > 0) ...[
           Pill('$planned planned for today', color: accent, fill: soft),
           const SizedBox(width: 10),
@@ -327,6 +375,7 @@ class _FocusPageState extends State<FocusPage> {
   }
 
   Widget _groupCard({
+    required String gkey,
     required CommitmentsBoard board,
     required List<BoardItem> items,
     required Widget title,
@@ -335,6 +384,7 @@ class _FocusPageState extends State<FocusPage> {
     Widget? trailing,
   }) {
     final ids = [for (final i in items) i.item.id];
+    final open = !_collapsed.contains(gkey);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: _card,
@@ -346,6 +396,24 @@ class _FocusPageState extends State<FocusPage> {
             padding: const EdgeInsets.fromLTRB(10, 4, 14, 4),
             child: Row(
               children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => setState(() {
+                    if (!_collapsed.remove(gkey)) _collapsed.add(gkey);
+                  }),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: AnimatedRotation(
+                      turns: open ? 0 : -0.25,
+                      duration: const Duration(milliseconds: 150),
+                      child: const Icon(
+                        Icons.expand_more,
+                        size: 20,
+                        color: muted,
+                      ),
+                    ),
+                  ),
+                ),
                 _check(board, ids),
                 const SizedBox(width: 4),
                 title,
@@ -361,13 +429,14 @@ class _FocusPageState extends State<FocusPage> {
               ],
             ),
           ),
-          for (final i in items)
-            Container(
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: line)),
+          if (open)
+            for (final i in items)
+              Container(
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: line)),
+                ),
+                child: row(i),
               ),
-              child: row(i),
-            ),
         ],
       ),
     );
@@ -392,6 +461,7 @@ class _FocusPageState extends State<FocusPage> {
     return [
       if (today.isNotEmpty)
         _groupCard(
+          gkey: _gk('today'),
           board: board,
           items: today,
           title: _gTitle('Planned for today'),
@@ -400,6 +470,7 @@ class _FocusPageState extends State<FocusPage> {
         ),
       for (final list in byMeeting.values)
         _groupCard(
+          gkey: _gk(list.first.meeting.id),
           board: board,
           items: list,
           title: _gTitle(meetingTitle(list.first.meeting.title)),
@@ -653,6 +724,7 @@ class _FocusPageState extends State<FocusPage> {
     return [
       for (final entry in by.entries)
         _groupCard(
+          gkey: _gk(entry.key),
           board: board,
           items: entry.value,
           title: person

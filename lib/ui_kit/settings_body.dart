@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,9 @@ import 'package:flutter/services.dart';
 
 import '../core_app/app_services.dart';
 import '../core_app/debug_hooks.dart';
+import '../core_app/toaster.dart';
+import '../features/intelligence/copilot_model_client.dart';
+import '../features/mcp/mcp_host.dart';
 import '../features/intelligence/ai_settings_card.dart';
 import '../features/intelligence/ai_settings.dart';
 import '../features/intelligence/usage_ledger.dart';
@@ -692,6 +696,7 @@ class _General extends StatelessWidget {
               ),
             ),
           ),
+          const _McpRegistrationRow(),
           _row(
             'Template',
             null,
@@ -1266,6 +1271,101 @@ class _PermissionsState extends State<_Permissions>
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Whether Copilot has a `voiceweave` server whose command is our shim, and
+/// buttons to add or remove it with the Copilot CLI.
+class _McpRegistrationRow extends StatefulWidget {
+  const _McpRegistrationRow();
+
+  @override
+  State<_McpRegistrationRow> createState() => _McpRegistrationRowState();
+}
+
+class _McpRegistrationRowState extends State<_McpRegistrationRow> {
+  bool? _registered;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final value = await _readRegistered();
+    if (mounted) setState(() => _registered = value);
+  }
+
+  Future<bool> _readRegistered() async {
+    try {
+      final file = File(
+        '${Platform.environment['HOME']}/.copilot/mcp-config.json',
+      );
+      if (!await file.exists()) return false;
+      final servers =
+          (jsonDecode(await file.readAsString()) as Map)['mcpServers'];
+      final entry = servers is Map ? servers['voiceweave'] : null;
+      if (entry is! Map) return false;
+      final reg = await McpHost.instance.registration();
+      return entry['command'] == reg.command;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _run(bool add) async {
+    final copilot = CopilotModelClient.findExecutable();
+    if (copilot == null) {
+      Toaster.instance.show('The Copilot CLI is not installed.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final reg = await McpHost.instance.registration();
+      final result = await Process.run(copilot, [
+        'mcp',
+        if (add) ...[
+          'add',
+          reg.name,
+          '--',
+          reg.command,
+          ...reg.args,
+        ] else ...[
+          'remove',
+          reg.name,
+        ],
+      ]);
+      if (result.exitCode != 0) {
+        final out = '${result.stderr}${result.stdout}'.trim();
+        Toaster.instance.show(
+          out.isEmpty ? 'copilot mcp exited with ${result.exitCode}.' : out,
+        );
+      }
+    } catch (e) {
+      Toaster.instance.show('$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+      await _refresh();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = _registered ?? false;
+    return _row(
+      'Local MCP server for Copilot',
+      _registered == null
+          ? 'Checking'
+          : on
+          ? 'Registered. Every Copilot session can read the meetings you attach in Focus.'
+          : 'Not registered. Adds a read-only "voiceweave" server to Copilot.',
+      InkWell(
+        onTap: _busy || _registered == null ? null : () => _run(!on),
+        child: Pill(on ? 'Remove' : 'Add to Copilot'),
+      ),
     );
   }
 }

@@ -26,10 +26,10 @@ Copilot CLI --stdio--> vw-mcp-shim <socket> --unix socket--> Voice Weave app -->
 A call for a meeting that is not attached returns a clear refusal telling the user to attach it in the Focus panel ("Add another meeting").
 
 ## Failure surface
-App not running: the shim exits with "Voice Weave is not running. Open it and start the session again." Session expired: "This session has ended. Start a new one from Focus." Every error names what failed and the next step.
+App not running: the shim still starts, lists the tools, and every call returns the tool error "Voice Weave is not running." No session started: "No meetings are attached. In Voice Weave open Focus, tick commitments, and press Work with Copilot." Session expired: "This session has ended. Start a new one from Focus." Every error names what failed and the next step.
 
 ## Rollout and rollback
-Per-session config only; `~/.copilot/mcp-config.json` is never touched. Rollback: stop passing `--additional-mcp-config`.
+Per-session config by default (a workspace `.mcp.json`); the app never edits `~/.copilot/mcp-config.json` itself. Optional persistent registration (ADR 001, phase 3): Settings runs `copilot mcp add voiceweave -- <shim> ~/.voiceweave-mcp/current.sock`, and the stable socket serves the current session's scope. Rollback: Remove in Settings (`copilot mcp remove voiceweave`).
 
 ## Open questions
 Phase 2 writes (`propose_commitment`); Copilot's per-tool approval behaviour in interactive mode [needs data]; a "connected sessions" list in the app.

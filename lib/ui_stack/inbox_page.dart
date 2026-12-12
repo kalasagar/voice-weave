@@ -38,7 +38,7 @@ String _plural(int n, String one, [String? many]) =>
 /// The home screen: a live recording card, a receipt for what the app did on
 /// its own, and one "needs a look" card per meeting with commitments that
 /// still need a decision.
-class InboxPage extends StatelessWidget {
+class InboxPage extends StatefulWidget {
   const InboxPage({
     super.key,
     required this.services,
@@ -49,6 +49,18 @@ class InboxPage extends StatelessWidget {
   final AppServices services;
   final void Function(BoardItem item) onOpenSource;
   final VoidCallback onShowRejected;
+
+  @override
+  State<InboxPage> createState() => _InboxPageState();
+}
+
+class _InboxPageState extends State<InboxPage> {
+  final _collapsed = <String>{};
+  bool _seeded = false;
+
+  AppServices get services => widget.services;
+  void Function(BoardItem item) get onOpenSource => widget.onOpenSource;
+  VoidCallback get onShowRejected => widget.onShowRejected;
 
   @override
   Widget build(BuildContext context) {
@@ -63,8 +75,14 @@ class InboxPage extends StatelessWidget {
             groups.putIfAbsent(i.meeting.id, () => []).add(i);
           }
         }
+        if (!_seeded && groups.isNotEmpty) {
+          _seeded = true;
+          // Newest meeting starts open, older ones collapsed.
+          final newest = _newestKey(groups);
+          _collapsed.addAll(groups.keys.where((k) => k != newest));
+        }
         final main = <Widget>[
-          _actions(board),
+          _actions(board, groups),
           if (!s.capture.state.isActive && _recordingStart != null)
             ..._clearStart(),
           if (s.capture.state.isActive) ...[
@@ -78,7 +96,17 @@ class InboxPage extends StatelessWidget {
           ..._receipt(board),
           if (groups.isEmpty && !s.capture.state.isActive) _empty(board),
           for (final g in groups.values)
-            _NeedsLookCard(group: g, services: s, onOpenSource: onOpenSource),
+            _NeedsLookCard(
+              key: ValueKey('needs-${g.first.meeting.id}'),
+              group: g,
+              services: s,
+              onOpenSource: onOpenSource,
+              open: !_collapsed.contains(g.first.meeting.id),
+              onToggle: () => setState(() {
+                final id = g.first.meeting.id;
+                if (!_collapsed.remove(id)) _collapsed.add(id);
+              }),
+            ),
         ];
         return LayoutBuilder(
           builder: (context, c) {
@@ -104,11 +132,42 @@ class InboxPage extends StatelessWidget {
     );
   }
 
-  Widget _actions(CommitmentsBoard board) => Padding(
+  String? _newestKey(Map<String, List<BoardItem>> groups) {
+    String? best;
+    DateTime? at;
+    for (final e in groups.entries) {
+      final t = e.value.first.meeting.startedAt;
+      if (at == null || t.isAfter(at)) {
+        at = t;
+        best = e.key;
+      }
+    }
+    return best;
+  }
+
+  Widget _actions(
+    CommitmentsBoard board,
+    Map<String, List<BoardItem>> groups,
+  ) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
+        if (groups.isNotEmpty)
+          TextButton(
+            onPressed: () => setState(() {
+              if (groups.keys.every(_collapsed.contains)) {
+                _collapsed.removeAll(groups.keys);
+              } else {
+                _collapsed.addAll(groups.keys);
+              }
+            }),
+            child: Text(
+              groups.keys.every(_collapsed.contains)
+                  ? 'Expand all'
+                  : 'Collapse all',
+            ),
+          ),
         TextButton(
           onPressed: onShowRejected,
           child: Text('Rejected · ${board.count(Stage.rejected)}'),
@@ -415,10 +474,16 @@ class _Eyebrow extends StatelessWidget {
 /// One meeting's commitments awaiting a decision.
 class _NeedsLookCard extends StatelessWidget {
   const _NeedsLookCard({
+    super.key,
     required this.group,
     required this.services,
     required this.onOpenSource,
+    required this.open,
+    required this.onToggle,
   });
+
+  final bool open;
+  final VoidCallback onToggle;
 
   final List<BoardItem> group;
   final AppServices services;
@@ -442,6 +507,23 @@ class _NeedsLookCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
             child: Row(
               children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: onToggle,
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: AnimatedRotation(
+                      turns: open ? 0 : -0.25,
+                      duration: const Duration(milliseconds: 150),
+                      child: const Icon(
+                        Icons.expand_more,
+                        size: 20,
+                        color: muted,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 const Text(
                   'Needs a look',
                   style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
@@ -487,13 +569,14 @@ class _NeedsLookCard extends StatelessWidget {
               ],
             ),
           ),
-          for (final e in group)
-            _ReviewRow(
-              key: ValueKey(e.item.id),
-              services: s,
-              entry: e,
-              onOpen: () => onOpenSource(e),
-            ),
+          if (open)
+            for (final e in group)
+              _ReviewRow(
+                key: ValueKey(e.item.id),
+                services: s,
+                entry: e,
+                onOpen: () => onOpenSource(e),
+              ),
         ],
       ),
     );

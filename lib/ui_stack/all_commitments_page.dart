@@ -83,6 +83,9 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
   _Filter _filter = _Filter.all;
   _Group _group = _Group.meeting;
 
+  /// Collapsed group keys; in memory so board reloads keep them.
+  final _collapsed = <String>{};
+
   CommitmentsBoard get _board => widget.services.board;
 
   @override
@@ -116,7 +119,10 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
       groups.putIfAbsent(key, () => []).add(e);
     }
     return [
-      for (final g in groups.values) ...[_Header(g, _group), ...g],
+      for (final e in groups.entries) ...[
+        _Header(e.value, _group, '${_group.name}|${e.key}'),
+        if (!_collapsed.contains('${_group.name}|${e.key}')) ...e.value,
+      ],
     ];
   }
 
@@ -129,6 +135,11 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
       listenable: Listenable.merge([_board, _query]),
       builder: (_, _) {
         final entries = _entries(_query.text.trim().toLowerCase());
+        final keys = [
+          for (final e in entries)
+            if (e is _Header) e.key,
+        ];
+        final allShut = keys.isNotEmpty && keys.every(_collapsed.contains);
         return Padding(
           padding: const EdgeInsets.fromLTRB(28, 18, 28, 0),
           child: Column(
@@ -157,6 +168,17 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
                     selected: {_group},
                     onSelectionChanged: (s) => setState(() => _group = s.first),
                   ),
+                  if (keys.isNotEmpty)
+                    TextButton(
+                      onPressed: () => setState(() {
+                        if (allShut) {
+                          _collapsed.removeAll(keys);
+                        } else {
+                          _collapsed.addAll(keys);
+                        }
+                      }),
+                      child: Text(allShut ? 'Expand all' : 'Collapse all'),
+                    ),
                   SizedBox(
                     width: 300,
                     child: TextField(
@@ -367,22 +389,35 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
   Widget _headerRow(_Header h) {
     final first = h.items.first;
     final byMeeting = h.mode == _Group.meeting;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 14, 0, 6),
-      child: Row(
-        children: [
-          Text(
-            byMeeting ? meetingTitle(first.meeting.title) : _personOf(first),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(width: 10),
-          Text(
-            byMeeting
-                ? '${whenLabel(first.meeting.startedAt)} · ${h.items.length}'
-                : '${h.items.length}',
-            style: const TextStyle(fontSize: 12.5, color: muted),
-          ),
-        ],
+    final open = !_collapsed.contains(h.key);
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => setState(() {
+        if (!_collapsed.remove(h.key)) _collapsed.add(h.key);
+      }),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(0, 14, 0, 6),
+        child: Row(
+          children: [
+            AnimatedRotation(
+              turns: open ? 0 : -0.25,
+              duration: const Duration(milliseconds: 150),
+              child: const Icon(Icons.expand_more, size: 20, color: muted),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              byMeeting ? meetingTitle(first.meeting.title) : _personOf(first),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              byMeeting
+                  ? '${whenLabel(first.meeting.startedAt)} · ${h.items.length}'
+                  : '${h.items.length}',
+              style: const TextStyle(fontSize: 12.5, color: muted),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -560,8 +595,9 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
 }
 
 class _Header {
-  const _Header(this.items, this.mode);
+  const _Header(this.items, this.mode, this.key);
 
+  final String key;
   final List<BoardItem> items;
   final _Group mode;
 }
