@@ -625,20 +625,43 @@ class MeetingTranscriptionController extends ChangeNotifier {
   /// with its single label: speaker separation never costs a transcript.
   Future<List<SavedAudioSegment>> _diarize(AudioAsset asset) async {
     final started = DateTime.now();
-    try {
-      final result = await _transcriber.transcribe(
-        assetId: asset.id,
-        modelId: 'speaker-diarizer',
-      );
-      final seconds = DateTime.now().difference(started).inMilliseconds / 1000;
-      lastDiarizationNote =
-          '${_speakerNames(result.segments).length} speakers in '
-          '${seconds.toStringAsFixed(1)} s';
-      return result.segments;
-    } catch (e) {
-      lastDiarizationNote = 'speaker separation skipped: $e';
-      return const [];
+    Object? failure;
+    // Speaker separation has failed once in a while for no lasting reason (a
+    // busy model runtime, a locked database), so it gets a second attempt.
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      try {
+        final result = await _transcriber.transcribe(
+          assetId: asset.id,
+          modelId: 'speaker-diarizer',
+        );
+        final seconds =
+            DateTime.now().difference(started).inMilliseconds / 1000;
+        final speakers = _speakerNames(result.segments).length;
+        lastDiarizationNote =
+            '$speakers speakers in ${seconds.toStringAsFixed(1)} s';
+        Telemetry.instance.event(
+          'transcribe.diarize',
+          outcome: Telemetry.outcomeOk,
+          durationMs: DateTime.now().difference(started).inMilliseconds,
+          counts: {'speakers': speakers, 'attempt': attempt},
+          labels: {'track': asset.sourceKind},
+        );
+        return result.segments;
+      } catch (e) {
+        failure = e;
+        if (attempt == 1)
+          await Future<void>.delayed(const Duration(seconds: 8));
+      }
     }
+    lastDiarizationNote = 'speaker separation skipped: $failure';
+    Telemetry.instance.event(
+      'transcribe.diarize',
+      outcome: Telemetry.outcomeFailed,
+      durationMs: DateTime.now().difference(started).inMilliseconds,
+      labels: {'track': asset.sourceKind},
+      error: failure,
+    );
+    return const [];
   }
 
   String _speakerLabel(AudioAsset asset) {
