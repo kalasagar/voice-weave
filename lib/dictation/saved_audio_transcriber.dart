@@ -116,38 +116,41 @@ class SavedAudioTranscriber {
       var nextSequence = startSequence;
       var nextFrame = startFrame;
       while (true) {
+        // Many chunks per read: opening the encrypted audio file once per
+        // 256 KB made long recordings take almost as long as they ran.
         final page = await _store.readAudioChunks(
           assetId,
-          limit: 1,
+          limit: 32,
           afterSequence: afterSequence,
         );
         _checkCancelled();
         _checkAsset(page.asset, asset);
-        if (page.chunks.length != 1) {
+        if (page.chunks.isEmpty) {
           throw const StorageFailure(
             'Saved audio is incomplete. Keep the asset for recovery.',
           );
         }
-        final chunk = page.chunks.single;
-        if (chunk.sequence != nextSequence || chunk.startFrame != nextFrame) {
-          throw const StorageFailure(
-            'Saved audio is out of order. Keep the asset for recovery.',
-          );
+        for (final chunk in page.chunks) {
+          if (chunk.sequence != nextSequence || chunk.startFrame != nextFrame) {
+            throw const StorageFailure(
+              'Saved audio is out of order. Keep the asset for recovery.',
+            );
+          }
+          await _channel.invokeMethod<void>('appendTranscription', {
+            // The worker numbers a stream from zero, even when it starts partway.
+            'sequence': chunk.sequence - startSequence,
+            'startFrame': chunk.startFrame - startFrame,
+            'frames': chunk.frames,
+            'bytes': chunk.bytes,
+          });
+          _checkCancelled();
+          nextSequence++;
+          nextFrame += chunk.frames;
+          onProgress?.call(nextFrame, asset.frameCount);
         }
-        await _channel.invokeMethod<void>('appendTranscription', {
-          // The worker numbers a stream from zero, even when it starts partway.
-          'sequence': chunk.sequence - startSequence,
-          'startFrame': chunk.startFrame - startFrame,
-          'frames': chunk.frames,
-          'bytes': chunk.bytes,
-        });
-        _checkCancelled();
-        nextSequence++;
-        nextFrame += chunk.frames;
-        onProgress?.call(nextFrame, asset.frameCount);
         final cursor = page.nextAfterSequence;
         if (cursor == null) break;
-        if (cursor != chunk.sequence) {
+        if (cursor != page.chunks.last.sequence) {
           throw const StorageFailure(
             'The audio cursor is invalid. Keep the asset for recovery.',
           );

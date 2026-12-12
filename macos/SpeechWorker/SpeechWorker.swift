@@ -293,10 +293,9 @@ private final class SpeechWorker: NSObject, SpeechWorkerProtocol {
 
   // A fixed-length estimated window used only when the session could not
   // supply real per-segment timing (e.g. WhisperKit, which does not publish
-  // token timings). Bounded with maxEstimatedSegments so an unexpectedly
-  // long recording cannot grow this without limit.
+  // token timings). Not capped: one window per
+  // fifteen seconds of audio.
   private static let estimatedWindowSeconds: Double = 15
-  private static let maxEstimatedSegments = 200
 
   /// JSON `{"segments": [...], "estimated": Bool}` for the XPC reply. Real,
   /// session-derived segments are passed through as-is (`estimated: false`);
@@ -323,7 +322,7 @@ private final class SpeechWorker: NSObject, SpeechWorkerProtocol {
     guard duration.isFinite, duration > 0 else { return [] }
     let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
     guard !words.isEmpty else { return [] }
-    let windowCount = max(1, min(maxEstimatedSegments, Int((duration / estimatedWindowSeconds).rounded(.up))))
+    let windowCount = max(1, Int((duration / estimatedWindowSeconds).rounded(.up)))
     var segments: [[String: Any]] = []
     segments.reserveCapacity(windowCount)
     for index in 0..<windowCount {

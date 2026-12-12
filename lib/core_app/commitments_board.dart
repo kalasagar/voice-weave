@@ -50,19 +50,29 @@ class CommitmentsBoard extends ChangeNotifier {
     loading = true;
     notifyListeners();
     try {
-      final page = await _store.listMeetings(limit: 25);
       final all = <BoardItem>[];
-      for (final meeting in page.meetings) {
-        final impact = await _store.meetingFollowUpImpact(
-          meeting.id,
-          limit: 25,
-        );
-        for (final entry in impact.items) {
-          if (entry.item.kind == FollowUpKind.commitment) {
-            all.add(BoardItem(entry.item, meeting));
-          }
+      String? before;
+      // Every meeting and every commitment, a page at a time.
+      do {
+        final page = await _store.listMeetings(limit: 25, beforeId: before);
+        for (final meeting in page.meetings) {
+          String? after;
+          do {
+            final impact = await _store.meetingFollowUpImpact(
+              meeting.id,
+              limit: 25,
+              afterId: after,
+            );
+            for (final entry in impact.items) {
+              if (entry.item.kind == FollowUpKind.commitment) {
+                all.add(BoardItem(entry.item, meeting));
+              }
+            }
+            after = impact.nextAfterId;
+          } while (after != null);
         }
-      }
+        before = page.nextBeforeId;
+      } while (before != null);
       items = all;
       error = null;
       if (!items.any((i) => i.stage == filter) && filter == Stage.review) {

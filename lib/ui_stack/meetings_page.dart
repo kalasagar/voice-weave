@@ -70,7 +70,7 @@ class _MeetingsPageState extends State<MeetingsPage> {
     final queued = {for (final j in s.queue.jobs) j.id};
     final cutoff = DateTime.now().subtract(const Duration(minutes: 30));
     final found = <String>{};
-    for (final m in s.memory.meetings.take(40)) {
+    for (final m in s.memory.meetings) {
       if (m.startedAt.isAfter(cutoff) || queued.contains(m.id)) continue;
       try {
         final t = await s.store.readCurrentTranscript(m.id);

@@ -948,7 +948,7 @@ class _FocusPageState extends State<FocusPage> {
                   );
                 },
                 itemBuilder: (_) => [
-                  for (final m in s.memory.meetings.take(15))
+                  for (final m in s.memory.meetings)
                     if (!meetings.any((x) => x.id == m.id))
                       PopupMenuItem(
                         value: m.id,

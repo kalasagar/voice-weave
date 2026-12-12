@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' show ImageByteFormat;
@@ -1551,6 +1552,7 @@ class _MainAppState extends State<MainApp> {
         mode: FileMode.append,
       );
     }
+    await _auditIfRequested(store, dir.path);
     final request = File('${dir.path}/VoiceWeave/import_vaani.txt');
     final log = File('${dir.path}/VoiceWeave/import_vaani.log');
     if (!await request.exists()) return;
@@ -1572,6 +1574,128 @@ class _MainAppState extends State<MainApp> {
     }
     log.writeAsStringSync('$line\n', mode: FileMode.append);
     _menuBar?.toast(line);
+  }
+
+  /// Debug aid. `audit.txt` in the VoiceWeave folder writes `audit.log`: one
+  /// line per meeting (length of audio, transcript size and speakers).
+  /// `retranscribe.txt` holds meeting ids, one per line, to transcribe again.
+  Future<void> _auditIfRequested(
+    EncryptedMeetingStore store,
+    String support,
+  ) async {
+    final retry = File('$support/VoiceWeave/retranscribe.txt');
+    final audit = File('$support/VoiceWeave/audit.txt');
+    final outFile = File('$support/VoiceWeave/audit.log');
+    if (await retry.exists()) {
+      final ids = (await retry.readAsLines()).where((l) => l.trim().isNotEmpty);
+      await retry.delete();
+      for (final id in ids) {
+        final t0 = DateTime.now();
+        try {
+          final ticker = Timer.periodic(const Duration(seconds: 15), (_) {
+            final st = _meetingTranscription?.state;
+            outFile.writeAsStringSync(
+              '  ${DateTime.now().toIso8601String().substring(11, 19)} '
+              '${st?.phase.name} ${st?.message} '
+              '${[for (final a in st?.assets ?? const []) '${a.state.name} ${((a.progress ?? 0) * 100).round()}%'].join(', ')}\n',
+              mode: FileMode.append,
+            );
+          });
+          try {
+            await _meetingTranscription?.transcribeMeeting(id.trim());
+          } finally {
+            ticker.cancel();
+          }
+          outFile.writeAsStringSync(
+            'retranscribe $id done in ${DateTime.now().difference(t0).inSeconds}s '
+            'note=${_meetingTranscription?.lastDiarizationNote}\n',
+            mode: FileMode.append,
+          );
+        } catch (e) {
+          outFile.writeAsStringSync(
+            'retranscribe $id failed: ${e.runtimeType} $e\n',
+            mode: FileMode.append,
+          );
+        }
+      }
+    }
+    if (!await audit.exists()) return;
+    await audit.delete();
+    final out = StringBuffer();
+    String? before;
+    while (true) {
+      final page = await store.listMeetings(limit: 25, beforeId: before);
+      for (final m in page.meetings) {
+        var audioSec = 0.0;
+        final kinds = <String>[];
+        try {
+          final assets = await store.listAudioAssets(m.id, limit: 25);
+          for (final a in assets.assets) {
+            final x = await store.inspectAudioAsset(a.id);
+            final sec = x.frameCount / a.format.sampleRateHz;
+            audioSec = sec > audioSec ? sec : audioSec;
+            // Loudness at ten evenly spaced points, to tell silence from speech.
+            final levels = <String>[];
+            for (var k = 0; k < 10 && x.nextSequence > 0; k++) {
+              final seq = (x.nextSequence - 1) * k ~/ 9;
+              try {
+                final pg = await store.readAudioChunks(
+                  a.id,
+                  limit: 1,
+                  afterSequence: seq - 1,
+                );
+                final b = pg.chunks.single.bytes;
+                final f32 =
+                    x.format.encoding == AudioEncoding.float32LittleEndian;
+                final bd = ByteData.sublistView(b);
+                final step = f32 ? 4 : 2;
+                var sum = 0.0;
+                var n = 0;
+                for (
+                  var o = 0;
+                  o + step <= b.length;
+                  o += step * x.format.channels
+                ) {
+                  final v = f32
+                      ? bd.getFloat32(o, Endian.little)
+                      : bd.getInt16(o, Endian.little) / 32768.0;
+                  sum += v * v;
+                  n++;
+                }
+                final rms = n == 0 ? 0.0 : sqrt(sum / n);
+                levels.add(
+                  rms <= 1e-7
+                      ? '-inf'
+                      : (20 * log(rms) / ln10).toStringAsFixed(0),
+                );
+              } catch (_) {
+                levels.add('?');
+              }
+            }
+            kinds.add(
+              '${a.sourceKind == AudioSourceKind.microphone ? 'mic' : 'sys'}:${sec.round()}s '
+              '${x.state.name}${x.interruptionReason == null ? '' : ' (${x.interruptionReason})'} '
+              'dB[${levels.join(' ')}]',
+            );
+          }
+        } catch (_) {}
+        final t = await store.readCurrentTranscript(m.id);
+        final segs = t?.segments ?? const [];
+        final speakers = <String, int>{};
+        for (final s in segs) {
+          speakers[s.speaker ?? '-'] = (speakers[s.speaker ?? '-'] ?? 0) + 1;
+        }
+        final lastEnd = segs.isEmpty ? 0 : segs.last.end.inSeconds;
+        out.writeln(
+          '${m.id} | ${m.startedAt.toLocal().toIso8601String().substring(0, 16)} | '
+          '${m.title} | audio ${kinds.join(',')} | model ${t?.modelId} | '
+          'segments ${segs.length} lastEnd ${lastEnd}s | speakers $speakers',
+        );
+      }
+      before = page.nextBeforeId;
+      if (before == null) break;
+    }
+    outFile.writeAsStringSync(out.toString(), mode: FileMode.append);
   }
 
   Future<void> _recoverUnfinishedDictations() async {

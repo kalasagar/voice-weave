@@ -41,9 +41,9 @@ final class PcmChunkPump {
   typealias Writer = (PcmEncodedChunk, @escaping (Result<Void, Error>) -> Void) -> Void
   typealias Completion = (PcmPumpOutcome) -> Void
 
-  private static let maxQueuedBytes = 1024 * 1024
-  private static let maxQueuedChunks = 128
-  private static let writeTimeoutSeconds = 30
+  private static let maxQueuedBytes = 512 * 1024 * 1024
+  private static let maxQueuedChunks = 100_000
+  private static let writeTimeoutSeconds = 300
   private let format: PcmFormatDescriptor
   private let writer: Writer
   private let onFailure: (PcmPumpFailure) -> Void

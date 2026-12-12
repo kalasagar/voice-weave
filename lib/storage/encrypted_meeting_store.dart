@@ -1100,7 +1100,7 @@ class EncryptedMeetingStore {
     int afterSequence = -1,
   }) async {
     if (limit < 1 || limit > _maxAudioReadChunks || afterSequence < -1) {
-      throw const StorageFailure('Choose 1 to 4 chunks and a valid cursor.');
+      throw const StorageFailure('Choose 1 to 64 chunks and a valid cursor.');
     }
     final path = _path;
     final key = _key;
@@ -3721,7 +3721,7 @@ const _rollbackFailed =
 const _maxAudioChannels = 32;
 const _maxAudioBatchBytes = 1024 * 1024;
 const _maxAudioBatchChunks = 128;
-const _maxAudioReadChunks = 4;
+const _maxAudioReadChunks = 64;
 
 /// Returns whether ROLLBACK succeeded; callers must not claim data was
 /// preserved when it did not.

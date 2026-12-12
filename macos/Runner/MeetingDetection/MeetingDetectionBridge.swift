@@ -18,11 +18,12 @@ import UserNotifications
 final class MeetingDetectionBridge: NSObject {
   private static let pollInterval: TimeInterval = 3
   private static let rearmGap: TimeInterval = 10
-  /// Silence from the recorded call app before the call counts as over.
-  /// Browsers only expose mic input, which stops whenever the user mutes,
-  /// so they get a longer gap.
-  private static let endGap: TimeInterval = 30
-  private static let browserEndGap: TimeInterval = 120
+  /// Silence from the recorded call app before the call counts as over. Kept
+  /// long on purpose: a short gap (it was 30 s) ended calls during quiet
+  /// moments and the next sound started a second meeting. Quitting the app
+  /// ends the call at once; so does Stop.
+  private static let endGap: TimeInterval = 600
+  private static let browserEndGap: TimeInterval = 600
 
   /// Bundle identifiers of apps whose running audio (input or output) counts
   /// as a meeting, independent of what kind of audio it is.

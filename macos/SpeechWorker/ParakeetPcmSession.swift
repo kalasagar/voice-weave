@@ -208,11 +208,10 @@ actor ParakeetPcmSession: PcmTranscriptionSession {
   }
 
   // A pause this long, or a sentence-ending token, starts a new segment; a
-  // segment is also cut once it would otherwise grow past this span. Both
-  // bound segment count together with maxSegments.
+  // segment is also cut once it would otherwise grow past this span. The
+  // number of segments is not capped.
   private static let segmentPauseGapSeconds: TimeInterval = 0.6
   private static let maxSegmentSpanSeconds: TimeInterval = 30
-  private static let maxSegments = 500
 
   /// Derives bounded, time-ordered segments from real decoder token timings
   /// (via FluidAudio's word aggregation). Returns `[]` when no usable timing
@@ -241,9 +240,8 @@ actor ParakeetPcmSession: PcmTranscriptionSession {
         }
       }
       bucket.append(word)
-      if segments.count >= maxSegments { break }
     }
-    if segments.count < maxSegments { flush() }
+    flush()
     return segments
   }
 
@@ -258,8 +256,8 @@ actor ParakeetPcmSession: PcmTranscriptionSession {
 /// inference lock, privacy gate and memory-pressure checks); the result is
 /// returned as segments whose `text` is the speaker id ("S0", "S1", ...).
 ///
-/// The speaker count is not capped; the clustering decides. The whole stream is
-/// held as 16 kHz mono floats (about 3.8 MB per minute) until `finish`.
+/// Neither the speaker count nor the length is capped. The whole stream is held
+/// as 16 kHz mono floats (about 3.8 MB per minute) until `finish`.
 actor DiarizerPcmSession: PcmTranscriptionSession {
   private let converter: PcmSpeechConverter
   private let manager: OfflineDiarizerManager
@@ -267,7 +265,6 @@ actor DiarizerPcmSession: PcmTranscriptionSession {
   private var inputFrames: Int64 = 0
   private let sourceRate: Double
   private var closed = false
-  private static let maxSamples = 16_000 * 60 * 120  // two hours
 
   init(format: PcmFormatDescriptor, modelURL: URL) async throws {
     try requireNormalMemoryPressure()
@@ -291,7 +288,6 @@ actor DiarizerPcmSession: PcmTranscriptionSession {
       guard buffer.allSatisfy(\.isFinite) else { throw PcmSpeechConversionFailure.conversionFailed }
       added.append(contentsOf: buffer)
     }
-    guard samples.count + added.count <= Self.maxSamples else { throw PcmSpeechSessionFailure.bufferLimit }
     samples.append(contentsOf: added)
     inputFrames += Int64(chunk.frames)
   }
