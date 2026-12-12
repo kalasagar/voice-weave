@@ -1660,7 +1660,7 @@ class _MainAppState extends State<MainApp> {
         mode: FileMode.append,
       );
     }
-    await _auditIfRequested(store, dir.path);
+    if (DevFlags.enabled) await _auditIfRequested(store, dir.path);
     final dedupe = File('${dir.path}/VoiceWeave/merge_duplicates.txt');
     if (await dedupe.exists()) {
       await dedupe.delete();

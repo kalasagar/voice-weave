@@ -4,7 +4,6 @@ import AVFoundation
 import CoreAudio
 import FlutterMacOS
 import Foundation
-import Intents
 import UserNotifications
 
 /// Detects "you look like you're in a call" moments for known meeting apps and
@@ -465,41 +464,7 @@ final class MeetingDetectionBridge: NSObject {
       "lockScreenSetting": settingName(settings.lockScreenSetting),
       "soundSetting": settingName(settings.soundSetting),
       "alertStyle": style,
-      "focus_state": focusState(),
     ]
-  }
-
-  /// Reads the Focus state only when the user already granted that access;
-  /// it never asks. Otherwise it is "unknown".
-  private static func focusState() -> String {
-    let center = INFocusStatusCenter.default
-    guard center.authorizationStatus == .authorized else { return focusFromAssertions() }
-    switch center.focusStatus.isFocused {
-    case .some(true): return "on"
-    case .some(false): return "off"
-    case .none: return "unknown"
-    }
-  }
-
-  /// Reads the active Focus mode from the system's Do Not Disturb store, which
-  /// needs no permission prompt. Returns "unknown" when the file cannot be read.
-  private static func focusFromAssertions() -> String {
-    let path = NSHomeDirectory() + "/Library/DoNotDisturb/DB/Assertions.json"
-    guard let data = FileManager.default.contents(atPath: path),
-      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let blocks = json["data"] as? [[String: Any]]
-    else { return "unknown" }
-    for block in blocks {
-      guard let records = block["storeAssertionRecords"] as? [[String: Any]] else { continue }
-      for record in records {
-        if let details = record["assertionDetails"] as? [String: Any],
-          let mode = details["assertionDetailsModeIdentifier"] as? String
-        {
-          return "on:" + mode
-        }
-      }
-    }
-    return "off"
   }
 
   /// Sends one content-free notification event to Dart, which writes it to

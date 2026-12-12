@@ -27,7 +27,7 @@ Daily files older than 60 days are deleted at app start. This is listed in `docs
 
 ## What the log can and cannot say
 - `skipped` means the app deliberately did not do something or it did not apply (an expired prompt, a queue hold for memory pressure, a notification not found in Notification Center). It is not an error.
-- **macOS does not tell an app whether a banner was seen or held back by a Focus.** `notification.delivered` means only that the notification reached Notification Center. The Focus state is recorded only if the user already granted that access; the app never triggers the permission prompt, so it is normally `focus_state=unknown`.
+- **macOS does not tell an app whether a banner was seen or held back by a Focus.** `notification.delivered` means only that the notification reached Notification Center. The app does not read the Focus state: no public API gives it without a permission prompt, so it is deliberately not collected. When a banner is missing, check Focus or Do Not Disturb in System Settings.
 - The floating menu-bar toast cannot report when it fades, so only "shown" is logged for it. The in-app toast records shown and how it ended (closed, timeout, action, replaced).
 - The app never removes a delivered notification itself, so `notification.removed` is not emitted. A removal by the user in Notification Center is not observable.
 - A process killed or a crash writes no `app.quit`.
