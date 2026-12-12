@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.2.0
+
+### Added
+- Focus is the home screen: Mine and Follow up, grouped by meeting or person, any number selectable, with a Copilot panel that attaches the meeting files you choose.
+- Local MCP server so Copilot sessions read the meetings you attached (read-only, plus `propose_commitment` with a checked quote, capped at 5 per session).
+- All commitments view with search, status filters and Put back for Done and Rejected.
+- Near-duplicate commitments are merged across meetings; different named owners stay separate.
+- The summary template is chosen from the transcript unless you picked one; new planning, interview, workshop and standup templates.
+- A macOS notification with a Review button after each meeting is processed.
+- Import from Vaani (last 7 days with audio), a Privacy "Sent so far" counter, and `docs/LIMITS.md` listing every cap.
+
+### Changed
+- No cap on transcript segments or on speaker-separation length; audio is read in batches, so long calls transcribe about 13 times faster than real time.
+- A call ends after 3 minutes of silence (was 30 seconds); rejoining the same app within 15 minutes continues the same meeting.
+- Capture queue and write timeout raised so a slow disk no longer aborts a recording.
+- Commitments from every meeting are shown, not just the newest 25.
+
 ## 2.1.0
 
 ### Changed

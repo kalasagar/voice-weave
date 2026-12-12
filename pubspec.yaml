@@ -1,7 +1,7 @@
 name: voiceweave
 description: "Voice Weave: turn conversations into commitments. A local-first dictation and meeting assistant for macOS."
 publish_to: 'none'
-version: 2.1.0+3
+version: 2.2.0+4
 
 environment:
   sdk: ^3.14.0
