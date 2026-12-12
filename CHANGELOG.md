@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.6.1
+
+### Fixed
+- A call where the other side never reached a recorded track (everyone in the room, or the call audio failed) is now separated into speakers on the microphone track too, instead of labelling every voice "You".
+- Speaker separation gets a second attempt when it fails, and its outcome is written to the activity log.
+- A database that cannot be opened now says why, instead of always blaming the key.
+
+### Changed
+- `tool/build_app.sh` has a `realdev` mode: a debug build on the real data folder with developer tools on.
+
 ## 2.6.0
 
 ### Changed
