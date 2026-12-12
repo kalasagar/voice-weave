@@ -38,6 +38,7 @@ class AudioChunkIngestor {
 
   /// Receives each valid chunk's bytes as it arrives, before it is saved.
   final void Function(Uint8List bytes, int sequence, int startFrame)? onChunk;
+
   /// The loudest sample seen in any chunk so far (0 to 1), for telling a
   /// silent track from a quiet one. Sampled, not exhaustive.
   double peakSeen = 0;

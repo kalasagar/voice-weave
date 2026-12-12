@@ -39,6 +39,7 @@ class AiSettings extends ChangeNotifier {
   /// Top bar: 'full' (title and search), 'compact' (search icon) or 'hidden'.
   String topBar = 'full';
   bool developerTools = false;
+  bool focusWhenReady = true;
   bool developmentChecks = false;
 
   /// The local MCP server answers tool calls. On by default; off makes every
@@ -90,6 +91,7 @@ class AiSettings extends ChangeNotifier {
             settings.topBar = raw['topBar'] as String;
           }
           settings.developerTools = raw['developerTools'] == true;
+          settings.focusWhenReady = raw['focusWhenReady'] != false;
           settings.developmentChecks = raw['developmentChecks'] == true;
           settings.mcpEnabled = raw['mcpEnabled'] != false;
           settings.recordingConsent = raw['recordingConsent'] == true;
@@ -159,6 +161,7 @@ class AiSettings extends ChangeNotifier {
     String? templateId,
     String? topBar,
     bool? developerTools,
+    bool? focusWhenReady,
     bool? developmentChecks,
     bool? mcpEnabled,
     Map<String, String>? appRules,
@@ -177,6 +180,7 @@ class AiSettings extends ChangeNotifier {
     this.templateId = templateId ?? this.templateId;
     this.topBar = topBar ?? this.topBar;
     this.developerTools = developerTools ?? this.developerTools;
+    this.focusWhenReady = focusWhenReady ?? this.focusWhenReady;
     this.developmentChecks = developmentChecks ?? this.developmentChecks;
     this.mcpEnabled = mcpEnabled ?? this.mcpEnabled;
     this.appRules = appRules ?? this.appRules;
@@ -202,6 +206,7 @@ class AiSettings extends ChangeNotifier {
           'templateId': this.templateId,
           'topBar': this.topBar,
           'developerTools': this.developerTools,
+          'focusWhenReady': this.focusWhenReady,
           'developmentChecks': this.developmentChecks,
           'mcpEnabled': this.mcpEnabled,
           'appRules': this.appRules,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.0
+
+### Changed
+- When a meeting finishes processing, Voice Weave comes to the front and opens the Inbox instead of relying on a notification. If you are recording another call, or you turn this off (Settings > When a meeting is ready), you get the notification as before.
+
 ## 2.5.1
 
 ### Removed

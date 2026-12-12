@@ -638,8 +638,10 @@ class MeetingAutopilot extends ChangeNotifier {
     };
     try {
       final result = await _generate(
-        (intelligence) =>
-            intelligence.summarize(meetingId, templateInstructions: instructions),
+        (intelligence) => intelligence.summarize(
+          meetingId,
+          templateInstructions: instructions,
+        ),
       );
       return result;
     } catch (e) {

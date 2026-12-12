@@ -1,4 +1,5 @@
 import '../../core_app/telemetry.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -205,9 +206,8 @@ Future<int> openCopilotSession(
   final prompt = (context.prompt ?? '').trim().isEmpty
       ? defaultCopilotPrompt
       : context.prompt!.trim();
-  await File(
-    '${dir.path}/prompt.txt',
-  ).writeAsString('$_sessionIntro\n\n$prompt\n');
+  await File('${dir.path}/prompt.txt')
+      .writeAsString('$_sessionIntro\n\n$prompt\n');
   final script = File('${dir.path}/start.command');
   await script.writeAsString(
     '#!/bin/zsh\n'

@@ -155,10 +155,10 @@ class McpHost {
           'protocolVersion': params['protocolVersion'] ?? '2024-11-05',
           'capabilities': {'tools': {}},
           'serverInfo': {
-          'name': mcpServerName,
-          'title': mcpServerTitle,
-          'version': mcpServerVersion,
-        },
+            'name': mcpServerName,
+            'title': mcpServerTitle,
+            'version': mcpServerVersion,
+          },
           'instructions': mcpInstructions,
         });
       case 'ping':

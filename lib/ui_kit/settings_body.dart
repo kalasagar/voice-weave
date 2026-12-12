@@ -350,7 +350,16 @@ class _Appearance extends StatelessWidget {
               ],
             ),
           ),
-          _card('Layout', []),
+          _card('When a meeting is ready', [
+            _switch(
+              'Bring Voice Weave to the front',
+              'Opens the Inbox as soon as a meeting is processed. If you are '
+                  'recording another call, or this is off, you get a '
+                  'notification instead.',
+              st.focusWhenReady,
+              (v) => st.update(focusWhenReady: v),
+            ),
+          ]),
           _card('Developer', [
             _switch(
               'Developer tools',

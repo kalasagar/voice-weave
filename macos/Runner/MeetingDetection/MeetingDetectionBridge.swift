@@ -139,6 +139,14 @@ final class MeetingDetectionBridge: NSObject {
       } catch {
         reply(FlutterError(code: "login_item_failed", message: error.localizedDescription, details: nil))
       }
+    case "bringToFront":
+      // A finished meeting takes the user straight to the app.
+      NSApp.activate(ignoringOtherApps: true)
+      for window in NSApp.windows where window.canBecomeMain {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+      }
+      reply(nil)
     case "postSummaryNotification":
       // "Summary ready" after a meeting, with a Review button that opens the Inbox.
       let args = call.arguments as? [String: String] ?? [:]

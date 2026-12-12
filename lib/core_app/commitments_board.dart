@@ -242,11 +242,7 @@ class CommitmentsBoard extends ChangeNotifier {
       }.length,
     };
     try {
-      final files = await openCopilotSession(
-        _store,
-        chosen,
-        context: context,
-      );
+      final files = await openCopilotSession(_store, chosen, context: context);
       selected.clear();
       notifyListeners();
       Telemetry.instance.event(

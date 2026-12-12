@@ -278,10 +278,7 @@ class MeetingCaptureController extends ChangeNotifier {
       outcome: silent ? Telemetry.outcomeFailed : Telemetry.outcomeOk,
       meetingId: meetingId,
       durationMs: stats.rate > 0 ? stats.frames * 1000 ~/ stats.rate : null,
-      counts: {
-        'frames': stats.frames,
-        'peak_permille': (peak * 1000).round(),
-      },
+      counts: {'frames': stats.frames, 'peak_permille': (peak * 1000).round()},
       labels: {
         'track': track,
         'silent_track': silent,

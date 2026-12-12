@@ -57,6 +57,16 @@ class MeetingDetectionController extends ChangeNotifier {
   /// Emits when the user taps Review on a "Summary ready" notification.
   Stream<void> get reviewRequests => _reviewRequests.stream;
 
+  /// Brings the app window to the front. Best effort.
+  Future<bool> bringToFront() async {
+    try {
+      await _channel.invokeMethod<void>('bringToFront');
+      return true;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Shows a macOS notification with a Review button. Best effort: when
   /// notifications are off nothing is shown.
   Future<void> postSummaryNotification(

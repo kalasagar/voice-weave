@@ -134,9 +134,10 @@ class McpWriteTools {
     }
     final seg = segs[line];
     final at = seg.text.indexOf(quote);
-    final id = List.generate(16, (_) => _random.nextInt(256))
-        .map((b) => b.toRadixString(16).padLeft(2, '0'))
-        .join();
+    final id = List.generate(
+      16,
+      (_) => _random.nextInt(256),
+    ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     _proposals.add(now);
     try {
       await s.store.createFollowUpItem(
@@ -274,7 +275,8 @@ class McpWriteTools {
     final existing = await s.store.readMeetingNotes(m.id);
     final n = DateTime.now();
     String two(int v) => v.toString().padLeft(2, '0');
-    final stamp = '${n.year}-${two(n.month)}-${two(n.day)} ${two(n.hour)}:${two(n.minute)}';
+    final stamp =
+        '${n.year}-${two(n.month)}-${two(n.day)} ${two(n.hour)}:${two(n.minute)}';
     final block = '## Copilot ($stamp)\n$safe';
     try {
       await s.store.saveNotes(

@@ -960,17 +960,43 @@ class _MainAppState extends State<MainApp> {
         meetingId: autopilot.lastMeetingId,
         labels: {'surface': 'menubar', 'kind': 'summary_ready'},
       );
-      unawaited(
-        _detection?.postSummaryNotification(
-              'Voice Weave',
-              line,
-              meetingId: autopilot.lastMeetingId,
-            ) ??
-            Future.value(),
-      );
+      unawaited(_announceReady(line, autopilot.lastMeetingId));
     } else if (stage == AutopilotStage.error) {
       _menuBar?.toast(autopilot.status.message ?? 'Something went wrong');
     }
+  }
+
+  /// Takes the user straight to the Inbox when a meeting is ready. A live
+  /// recording is never interrupted, and with the setting off the notification
+  /// is the fallback.
+  Future<void> _announceReady(String line, String? meetingId) async {
+    final recording = _meetingCapture?.state.isActive ?? false;
+    final wants = _aiSettings?.focusWhenReady ?? true;
+    if (wants && !recording) {
+      final ok = await (_detection?.bringToFront() ?? Future.value(false));
+      Telemetry.instance.event(
+        'focus.bring_to_front',
+        outcome: ok ? Telemetry.outcomeOk : Telemetry.outcomeFailed,
+        meetingId: meetingId,
+      );
+      if (ok) {
+        _openInbox();
+        return;
+      }
+    } else {
+      Telemetry.instance.event(
+        'focus.bring_to_front',
+        outcome: Telemetry.outcomeSkipped,
+        meetingId: meetingId,
+        labels: {'reason': recording ? 'recording' : 'setting_off'},
+      );
+    }
+    await (_detection?.postSummaryNotification(
+          'Voice Weave',
+          line,
+          meetingId: meetingId,
+        ) ??
+        Future.value());
   }
 
   /// One line telling the user what was automated and what to review.

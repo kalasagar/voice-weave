@@ -174,7 +174,6 @@ class McpReadTools {
     });
   }
 
-
   // -------------------------------------------------------------- activity
 
   String _activity(Map<String, Object?> a) {
@@ -817,8 +816,10 @@ class McpReadTools {
       );
     for (final b in list) {
       out
-        ..writeln('\n## ${b.template ?? 'Summary'} (${b.stamp ?? ''}'
-            '${b.model == null ? '' : ', ${b.model}'})')
+        ..writeln(
+          '\n## ${b.template ?? 'Summary'} (${b.stamp ?? ''}'
+          '${b.model == null ? '' : ', ${b.model}'})',
+        )
         ..writeln(b.body);
     }
     return out.toString();
@@ -909,9 +910,7 @@ class McpReadTools {
     final query = '${a['query'] ?? ''}'.trim();
     final terms = queryTerms(query);
     if (terms.isEmpty) {
-      throw McpToolError(
-        'query is empty. Give one or more words to look for.',
-      );
+      throw McpToolError('query is empty. Give one or more words to look for.');
     }
     const allKinds = ['transcript', 'summary', 'notes', 'commitments'];
     final kinds = stringList(a['kinds']);
@@ -946,7 +945,8 @@ class McpReadTools {
     var indexCapped = false;
 
     if (want.contains('transcript')) {
-      final exhaustive = only != null || since != null || until != null || speaker.isNotEmpty;
+      final exhaustive =
+          only != null || since != null || until != null || speaker.isNotEmpty;
       if (exhaustive) {
         final queue = candidates.toList();
         Future<void> worker() async {
@@ -1385,8 +1385,7 @@ class McpReadTools {
             'since': isoLocal(since),
             'until': isoLocal(until),
           },
-          'note':
-              'Counts are complete; each list shows at most $cap rows.',
+          'note': 'Counts are complete; each list shows at most $cap rows.',
           'meetings': {
             'count': meetings.length,
             'list': [
@@ -1439,11 +1438,13 @@ class McpReadTools {
 
   Future<String> _live() async {
     final capture = s.capture();
-    if (capture == null || capture.state.phase != MeetingCapturePhase.recording) {
+    if (capture == null ||
+        capture.state.phase != MeetingCapturePhase.recording) {
       return objectJson({
         'recording': false,
         'phase': capture?.state.phase.name ?? 'unavailable',
-        'note': 'No recording is running. Finished meetings are in '
+        'note':
+            'No recording is running. Finished meetings are in '
             'ListMeetings.',
       });
     }
