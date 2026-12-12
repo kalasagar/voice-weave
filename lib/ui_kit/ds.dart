@@ -133,7 +133,11 @@ class CommitmentLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final item = entry.item;
     final due = dueLabel(item.dueAt);
-    final moves = movesFor(item.status);
+    // A finished or rejected item shows one quiet way back; the full set of
+    // moves lives on the Commitments page.
+    final all = movesFor(item.status);
+    final muted_ = item.status == 'done' || item.status == 'dropped';
+    final moves = muted_ ? all.take(1).toList() : all;
     final trailing = <Widget>[
       for (var i = 0; i < moves.length; i++) ...[
         if (i > 0) const SizedBox(width: 6),
@@ -154,46 +158,51 @@ class CommitmentLine extends StatelessWidget {
         },
       ],
     ];
-    final muted_ = item.status == 'done' || item.status == 'dropped';
     return Container(
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: line)),
       ),
       padding: EdgeInsets.fromLTRB(indent, 11, 16, 11),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: InkWell(
-              onTap: onOpen,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          InkWell(
+            onTap: onOpen,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(
+                  _withOwner(item.text, muted_),
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    height: 1.35,
+                    color: muted_ ? muted : ink,
+                    decoration: item.status == 'done'
+                        ? TextDecoration.lineThrough
+                        : null,
+                  ),
+                ),
+                ItemQuote(
+                  key: ValueKey(item.id),
+                  store: store,
+                  itemId: item.id,
+                ),
+              ],
+            ),
+          ),
+          if (trailing.isNotEmpty || due.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
                 children: [
-                  Text.rich(
-                    _withOwner(item.text, muted_),
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      height: 1.35,
-                      color: muted_ ? muted : ink,
-                      decoration: item.status == 'done'
-                          ? TextDecoration.lineThrough
-                          : null,
-                    ),
-                  ),
-                  ItemQuote(
-                    key: ValueKey(item.id),
-                    store: store,
-                    itemId: item.id,
-                  ),
+                  if (due.isNotEmpty) ...[
+                    Pill(due, color: amber, fill: const Color(0x1FB26A00)),
+                    const SizedBox(width: 10),
+                  ],
+                  ...trailing,
                 ],
               ),
             ),
-          ),
-          if (due.isNotEmpty) ...[
-            const SizedBox(width: 10),
-            Pill(due, color: amber, fill: const Color(0x1FB26A00)),
-          ],
-          const SizedBox(width: 12),
-          ...trailing,
         ],
       ),
     );

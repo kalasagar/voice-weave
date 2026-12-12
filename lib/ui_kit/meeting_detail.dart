@@ -381,7 +381,7 @@ class _MeetingDetailState extends State<MeetingDetail> {
               ),
               const SizedBox(width: 16),
               SizedBox(
-                width: 340,
+                width: 420,
                 child: ListView(
                   children: [
                     _dockCard(

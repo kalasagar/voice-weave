@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.3
+
+### Changed
+- One Commitments page replaces All, Mine, Follow up and Rejected.
+- In a meeting, commitment actions sit under the sentence instead of squeezing it, the side panel is wider, and a done or rejected item shows one way back.
+
 ## 2.6.2
 
 ### Changed
