@@ -326,6 +326,7 @@ class MeetingTranscriptionController extends ChangeNotifier {
         return;
       }
 
+      await _separateRoomSpeakers(collected);
       final segments = await _applyGlossary(_mergeSegments(collected));
       final revisionId = _randomId();
       final disposition = await _store.appendTranscriptRevision(
@@ -559,6 +560,32 @@ class MeetingTranscriptionController extends ChangeNotifier {
       if (common / mine.length >= 0.6) return true;
     }
     return false;
+  }
+
+  /// A call where the far end never reached a track (everyone was in the
+  /// room, or the call audio failed) leaves every voice on the microphone,
+  /// all labelled "You". When the far-end tracks carry almost no speech, the
+  /// microphone is separated into speakers as well.
+  Future<void> _separateRoomSpeakers(List<_AssetTranscript> collected) async {
+    if (!(diarizeEnabled?.call() ?? false)) return;
+    int words(_AssetTranscript t) => t.result.text.trim().isEmpty
+        ? 0
+        : t.result.text.trim().split(RegExp(r'\s+')).length;
+    final mics = [
+      for (final t in collected)
+        if (t.asset.sourceKind == AudioSourceKind.microphone) t,
+    ];
+    if (mics.isEmpty) return;
+    final farWords = collected
+        .where((t) => t.asset.sourceKind != AudioSourceKind.microphone)
+        .fold<int>(0, (n, t) => n + words(t));
+    final micWords = mics.fold<int>(0, (n, t) => n + words(t));
+    // A short far-end snippet next to a long microphone track means the call
+    // audio was missing, not that the other side said little.
+    if (micWords < 60 || farWords * 10 >= micWords) return;
+    for (final t in mics) {
+      t.speakers = await _diarize(t.asset);
+    }
   }
 
   /// Speaker ids in order of first appearance, as "Speaker 1", "Speaker 2"...

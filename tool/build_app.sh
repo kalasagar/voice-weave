@@ -10,6 +10,8 @@ cd "$(dirname "$0")/.."
 
 case "$MODE" in
   real) DD=/tmp/vw-dd2; DEFINES='' ;;
+  realdev) DD=/tmp/vw-dd-realdev
+        DEFINES="$(echo -n VW_DEV=true | base64)" ;;
   mock) DD=/tmp/vw-dd-mock
         DEFINES="$(echo -n VW_MOCK=true | base64),$(echo -n VW_DEV=true | base64)" ;;
   release)
@@ -25,7 +27,7 @@ release (stub, nothing is run). Steps needed for Developer ID + notarization:
   [needs data: Developer ID identity / team ID, notarytool profile]
 EOF
     exit 0 ;;
-  *) echo "usage: $0 mock|real|release" >&2; exit 2 ;;
+  *) echo "usage: $0 mock|real|realdev|release" >&2; exit 2 ;;
 esac
 
 if ! security find-identity -v -p codesigning | grep -q "$IDENTITY"; then
