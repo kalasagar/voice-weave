@@ -15,6 +15,7 @@ import '../ui_kit/recording_terms.dart';
 import '../ui_kit/settings_body.dart';
 import '../ui_kit/toast_host.dart';
 import 'all_commitments_page.dart';
+import 'command_palette.dart';
 import 'dictation_page.dart';
 import 'dictations_page.dart';
 import 'focus_page.dart';
@@ -40,8 +41,6 @@ class StackApp extends StatefulWidget {
 class _StackAppState extends State<StackApp> {
   String _page = 'focus';
   bool _stylesLoaded = false;
-  final _search = TextEditingController();
-  final _searchFocus = FocusNode();
 
   AppServices get s => widget.services;
 
@@ -66,8 +65,6 @@ class _StackAppState extends State<StackApp> {
   void dispose() {
     widget.page?.removeListener(_fromHarness);
     s.autopilot.removeListener(_onAutopilot);
-    _search.dispose();
-    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -103,37 +100,44 @@ class _StackAppState extends State<StackApp> {
     },
   );
 
-  /// ⌘K: focus the bar when it is shown, otherwise open a search box.
+  /// ⌘K: the command palette.
   void _focusSearch() {
-    if (s.settings.topBar == 'full') {
-      _searchFocus.requestFocus();
-      return;
-    }
-    final c = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        alignment: const Alignment(0, -0.6),
-        child: SizedBox(
-          width: 520,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: TextField(
-              controller: c,
-              autofocus: true,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search, size: 18),
-                hintText: 'Search meetings, commitments, words',
-                border: InputBorder.none,
-              ),
-              onSubmitted: (q) {
-                Navigator.of(ctx).pop();
-                _runSearch(q);
-              },
-            ),
-          ),
+    final rec = s.capture.state.isActive;
+    PaletteAction go(String label, IconData icon, String id) =>
+        PaletteAction(label, icon, () => setState(() => _page = id));
+    final board = s.board;
+    showCommandPalette(
+      context,
+      onSearch: _runSearch,
+      actions: [
+        go('Go to Inbox', Icons.inbox_outlined, 'inbox'),
+        go('Go to Focus', Icons.center_focus_strong_outlined, 'focus'),
+        go('Go to All commitments', Icons.checklist, 'all'),
+        go('Go to Meetings', Icons.groups_outlined, 'meetings'),
+        go('Go to Dictation', Icons.mic_none, 'dictate'),
+        go('Go to Vocabulary', Icons.menu_book_outlined, 'vocab'),
+        go('Go to Prepare', Icons.event_note_outlined, 'prepare'),
+        go('Go to Settings', Icons.tune, 'settings'),
+        PaletteAction(
+          rec ? 'Stop recording' : 'Record this meeting',
+          rec ? Icons.stop : Icons.fiber_manual_record,
+          s.toggleRecording,
         ),
-      ),
+        PaletteAction('New note', Icons.add, _newNote),
+        if (board.selected.isNotEmpty)
+          PaletteAction(
+            'Work with Copilot on selection (${board.selected.length})',
+            Icons.auto_awesome_outlined,
+            () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final r = await board.workWithCopilot();
+              final problem = r.problem;
+              if (problem != null) {
+                messenger.showSnackBar(SnackBar(content: Text(problem)));
+              }
+            },
+          ),
+      ],
     );
   }
 
@@ -182,87 +186,79 @@ class _StackAppState extends State<StackApp> {
   Widget _rail() => ListenableBuilder(
     listenable: Listenable.merge([s.board, s.capture]),
     builder: (_, _) {
-      final labels = s.settings.railLabels;
-      Widget item(String id, IconData icon, String tip, {int badge = 0}) {
+      Widget item(String id, IconData icon, String label, {int badge = 0}) {
         final on =
             _page == id ||
             (id == 'focus' && const {'mine', 'followup'}.contains(_page)) ||
             (id == 'inbox' && _page == 'rejected') ||
             (id == 'meetings' && _page == 'search') ||
             (id == 'dictate' && (_page == 'keys' || _page == 'dictations'));
-        return Tooltip(
-          message: tip,
-          preferBelow: false,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => setState(() => _page = id),
-            child: Container(
-              width: labels ? 170 : 44,
-              height: 44,
-              margin: const EdgeInsets.only(bottom: 6),
-              decoration: BoxDecoration(
-                color: on ? soft : null,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Stack(
-                alignment: labels ? Alignment.centerLeft : Alignment.center,
-                children: [
-                  Padding(
-                    padding: EdgeInsets.only(left: labels ? 12 : 0),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(icon, size: 21, color: on ? accent : muted),
-                        if (labels) ...[
-                          const SizedBox(width: 12),
-                          Text(
-                            tip,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: on
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                              color: on ? accent : ink,
-                            ),
-                          ),
-                        ],
-                      ],
+        return InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _page = id),
+          child: Container(
+            width: 64,
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            margin: const EdgeInsets.only(bottom: 4),
+            decoration: BoxDecoration(
+              color: on ? Colors.white : null,
+              borderRadius: BorderRadius.circular(12),
+              border: on ? Border.all(color: line) : null,
+            ),
+            child: Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 21, color: on ? accent : muted),
+                    const SizedBox(height: 3),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                        color: on ? accent : muted,
+                      ),
                     ),
-                  ),
-                  if (badge > 0)
-                    Positioned(
-                      top: 4,
-                      right: 3,
-                      child: Container(
-                        constraints: const BoxConstraints(minWidth: 16),
-                        height: 16,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        decoration: BoxDecoration(
-                          color: red,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          '$badge',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
+                  ],
+                ),
+                if (badge > 0)
+                  Positioned(
+                    top: -2,
+                    right: 6,
+                    child: Container(
+                      constraints: const BoxConstraints(minWidth: 16),
+                      height: 16,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: BoxDecoration(
+                        color: red,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '$badge',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
         );
       }
 
       final recording = s.capture.state.isActive;
+      final focusCount =
+          s.board.count(Stage.mine) + s.board.count(Stage.followUp);
       return Container(
-        width: labels ? 192 : 66,
-        color: const Color(0xFFEDEAE2),
+        width: 76,
+        color: sideBg,
         padding: const EdgeInsets.symmetric(vertical: 12),
         child: Column(
           children: [
@@ -278,17 +274,28 @@ class _StackAppState extends State<StackApp> {
               ),
               child: Image.asset('assets/brand/mark.png', fit: BoxFit.contain),
             ),
-            item('focus', Icons.center_focus_strong_outlined, 'Focus'),
             item(
               'inbox',
               Icons.inbox_outlined,
               'Inbox',
               badge: s.board.count(Stage.review),
             ),
+            item(
+              'focus',
+              Icons.center_focus_strong_outlined,
+              'Focus',
+              badge: focusCount,
+            ),
             item('all', Icons.checklist, 'All'),
+            Container(
+              width: 36,
+              height: 1,
+              margin: const EdgeInsets.symmetric(vertical: 6),
+              color: line,
+            ),
             item('meetings', Icons.groups_outlined, 'Meetings'),
             item('dictate', Icons.mic_none, 'Dictation'),
-            item('vocab', Icons.menu_book_outlined, 'Vocabulary'),
+            item('vocab', Icons.menu_book_outlined, 'Vocab'),
             item('prepare', Icons.event_note_outlined, 'Prepare'),
             item('settings', Icons.tune, 'Settings'),
             const Spacer(),
@@ -335,90 +342,101 @@ class _StackAppState extends State<StackApp> {
     _ => 'Settings',
   };
 
-  Widget _topBar() => Container(
-    height: s.settings.topBar == 'compact' ? 40 : 52,
-    padding: const EdgeInsets.symmetric(horizontal: 20),
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: line)),
-    ),
-    child: Row(
-      children: [
-        SizedBox(
-          width: 150,
-          child: Text(
-            _title,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
-        ),
-        if (s.settings.topBar == 'compact') ...[
-          const Spacer(),
-          IconButton(
-            tooltip: 'Search (⌘K)',
-            icon: const Icon(Icons.search, size: 19),
-            onPressed: _focusSearch,
-          ),
-        ] else
-          Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: TextField(
-                  controller: _search,
-                  focusNode: _searchFocus,
-                  onSubmitted: _runSearch,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: 'Search meetings, commitments, words',
-                    prefixIcon: const Icon(Icons.search, size: 18),
-                    suffixIcon: const Padding(
-                      padding: EdgeInsets.all(8),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border.fromBorderSide(
-                            BorderSide(color: line),
-                          ),
-                          borderRadius: BorderRadius.all(Radius.circular(5)),
-                        ),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1,
-                          ),
-                          child: Text(
-                            '⌘K',
-                            style: TextStyle(fontSize: 11, color: muted),
-                          ),
-                        ),
-                      ),
-                    ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: line),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: line),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: accent, width: 1.5),
+  String? get _subtitle => switch (_page) {
+    'inbox' => 'Auto-triaged. Change only what is wrong.',
+    'focus' => 'Act on what is yours or waiting',
+    'all' => 'Every commitment, searchable',
+    'meetings' => 'Recordings, notes and summaries',
+    'search' => 'Results across your meetings',
+    'dictate' => 'Speak anywhere, text appears',
+    'vocab' => 'Words the app should know',
+    'prepare' => 'Get ready for what is next',
+    _ => null,
+  };
+
+  Widget _topBar() {
+    final compact = s.settings.topBar == 'compact';
+    final sub = _subtitle;
+    return Container(
+      height: compact ? 48 : 76,
+      padding: const EdgeInsets.symmetric(horizontal: 26),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: line)),
+      ),
+      child: Row(
+        children: [
+          Flexible(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _title,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: compact ? 18 : 27,
+                    fontWeight: FontWeight.w700,
+                    color: ink,
+                    height: 1.1,
+                  ),
+                ),
+                if (!compact && sub != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      sub,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, color: muted),
                     ),
                   ),
+              ],
+            ),
+          ),
+          const Spacer(),
+          if (compact)
+            IconButton(
+              tooltip: 'Search (⌘K)',
+              icon: const Icon(Icons.search, size: 19),
+              onPressed: _focusSearch,
+            )
+          else
+            InkWell(
+              borderRadius: BorderRadius.circular(22),
+              onTap: _focusSearch,
+              child: Container(
+                width: 300,
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: line),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.search, size: 18, color: muted),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Search or jump to…',
+                        style: TextStyle(fontSize: 13.5, color: muted),
+                      ),
+                    ),
+                    kbdChip('⌘K'),
+                  ],
                 ),
               ),
             ),
+          const SizedBox(width: 12),
+          FilledButton.icon(
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('New note'),
+            onPressed: _newNote,
           ),
-        const SizedBox(width: 12),
-        FilledButton.icon(
-          icon: const Icon(Icons.add, size: 16),
-          label: const Text('New note'),
-          onPressed: _newNote,
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 
   /// An empty note you type into: a meeting with no recording, opened on
   /// its Notes tab.

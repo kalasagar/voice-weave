@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core_app/app_services.dart';
 import '../core_app/commitments_board.dart';
+import '../features/meeting_capture/live_transcriber.dart';
+import '../features/meeting_capture/meeting_capture_controller.dart';
 import '../ui_kit/ds.dart';
 
 String meetingTitle(String t) => t == 'Meeting' ? 'Untitled meeting' : t;
@@ -22,9 +26,19 @@ String whenLabel(DateTime d) {
   return '$name $hm';
 }
 
-/// The home screen: one card per meeting holding the commitments that still
-/// need a decision. The newest card starts open.
-class InboxPage extends StatefulWidget {
+String _initials(String s) {
+  final parts = s.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
+  final letters = parts.take(2).map((p) => p[0]).join();
+  return letters.isEmpty ? '·' : letters.toUpperCase();
+}
+
+String _plural(int n, String one, [String? many]) =>
+    '$n ${n == 1 ? one : (many ?? '${one}s')}';
+
+/// The home screen: a live recording card, a receipt for what the app did on
+/// its own, and one "needs a look" card per meeting with commitments that
+/// still need a decision.
+class InboxPage extends StatelessWidget {
   const InboxPage({
     super.key,
     required this.services,
@@ -37,19 +51,11 @@ class InboxPage extends StatefulWidget {
   final VoidCallback onShowRejected;
 
   @override
-  State<InboxPage> createState() => _InboxPageState();
-}
-
-class _InboxPageState extends State<InboxPage> {
-  final _collapsed = <String>{};
-  bool _seeded = false;
-
-  @override
   Widget build(BuildContext context) {
-    final s = widget.services;
+    final s = services;
     final board = s.board;
     return ListenableBuilder(
-      listenable: board,
+      listenable: Listenable.merge([board, s.capture, s.autopilot]),
       builder: (context, _) {
         final groups = <String, List<BoardItem>>{};
         for (final i in board.items) {
@@ -57,107 +63,220 @@ class _InboxPageState extends State<InboxPage> {
             groups.putIfAbsent(i.meeting.id, () => []).add(i);
           }
         }
-        if (!_seeded && groups.isNotEmpty) {
-          _seeded = true;
-          _collapsed.addAll(groups.keys.skip(1));
-        }
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(26, 18, 26, 24),
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
+        final main = <Widget>[
+          _actions(board),
+          if (s.capture.state.isActive) ...[
+            _LiveCard(
+              key: const ValueKey('live'),
+              capture: s.capture,
+              onStop: s.toggleRecording,
+            ),
+            const SizedBox(height: 14),
+          ],
+          ..._receipt(board),
+          if (groups.isEmpty && !s.capture.state.isActive) _empty(board),
+          for (final g in groups.values)
+            _NeedsLookCard(group: g, services: s, onOpenSource: onOpenSource),
+        ];
+        return LayoutBuilder(
+          builder: (context, c) {
+            final wide = c.maxWidth >= 900;
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(26, 14, 26, 24),
               children: [
-                const Text(
-                  'Inbox',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(width: 14),
-                const Expanded(
-                  child: Text(
-                    'Decide what to commit to. The rest is already done for you.',
-                    style: TextStyle(fontSize: 12.5, color: muted),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                TextButton(
-                  onPressed: widget.onShowRejected,
-                  child: Text('Rejected · ${board.count(Stage.rejected)}'),
-                ),
-                TextButton.icon(
-                  icon: const Icon(Icons.manage_search, size: 16),
-                  label: Text(board.scanning ? 'Scanning…' : 'Scan older'),
-                  onPressed: board.scanning ? null : board.scan,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: Column(children: main)),
+                    if (wide) ...[
+                      const SizedBox(width: 24),
+                      SizedBox(width: 300, child: _weekColumn(board)),
+                    ],
+                  ],
                 ),
               ],
-            ),
-            const SizedBox(height: 10),
-            _weekStrip(board),
-            const SizedBox(height: 14),
-            if (groups.isEmpty) _empty(board),
-            for (final g in groups.values) _card(g),
-          ],
+            );
+          },
         );
       },
     );
   }
 
-  /// This week's promises at a glance: proposed, accepted and done.
-  Widget _weekStrip(CommitmentsBoard board) {
+  Widget _actions(CommitmentsBoard board) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        TextButton(
+          onPressed: onShowRejected,
+          child: Text('Rejected · ${board.count(Stage.rejected)}'),
+        ),
+        TextButton.icon(
+          icon: const Icon(Icons.manage_search, size: 16),
+          label: Text(board.scanning ? 'Scanning…' : 'Scan older'),
+          onPressed: board.scanning ? null : board.scan,
+        ),
+      ],
+    ),
+  );
+
+  /// Newest meeting that has board items; the autopilot does not expose which
+  /// meeting its last run handled, so the newest is the best real match.
+  BoardItem? _newest(CommitmentsBoard board) {
+    BoardItem? best;
+    for (final i in board.items) {
+      if (best == null || i.meeting.startedAt.isAfter(best.meeting.startedAt)) {
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  List<Widget> _receipt(CommitmentsBoard board) {
+    final ap = services.autopilot;
+    final template = ap.lastTemplateName;
+    final newest = _newest(board);
+    if (template == null || newest == null || ap.isBusy) return const [];
+    final count = board.items
+        .where((i) => i.meeting.id == newest.meeting.id)
+        .length;
+    final parts = [
+      '$template template ${ap.lastTemplateAutoPicked ? 'picked' : 'used'}',
+      _plural(count, 'commitment'),
+      if (ap.lastMergedCount > 0) '${ap.lastMergedCount} repeats merged',
+    ];
+    return [
+      Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: soft,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: accent.withValues(alpha: .25)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.bolt, size: 18, color: accent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text:
+                          '${meetingTitle(newest.meeting.title)} '
+                          'handled itself. ',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: ink,
+                      ),
+                    ),
+                    TextSpan(
+                      text: parts.join(' · '),
+                      style: const TextStyle(color: accent),
+                    ),
+                  ],
+                ),
+                style: const TextStyle(fontSize: 13.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  Widget _weekColumn(CommitmentsBoard board) {
     final since = DateTime.now().subtract(const Duration(days: 7));
-    final week = board.items
-        .where(
-          (i) => i.item.createdAt.isAfter(since) && i.stage != Stage.rejected,
-        )
-        .toList();
-    if (week.isEmpty) return const SizedBox.shrink();
-    final accepted = week
+    final byMeeting = <String, List<BoardItem>>{};
+    for (final i in board.items) {
+      if (i.meeting.startedAt.isAfter(since)) {
+        byMeeting.putIfAbsent(i.meeting.id, () => []).add(i);
+      }
+    }
+    final meetings = byMeeting.values.toList()
+      ..sort(
+        (a, b) =>
+            b.first.meeting.startedAt.compareTo(a.first.meeting.startedAt),
+      );
+    final ap = services.autopilot;
+    final newest = _newest(board);
+    final accepted = byMeeting.values
+        .expand((g) => g)
         .where((i) => i.stage != Stage.review && i.stage != Stage.rejected)
         .length;
-    final done = week.where((i) => i.item.status == 'done').length;
-    Widget chip(String n, String label, Color c) => Padding(
-      padding: const EdgeInsets.only(right: 22),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
-        children: [
-          Text(
-            n,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: c,
+    final handled = [
+      if (meetings.isNotEmpty)
+        'Captured ${_plural(meetings.length, 'meeting')}',
+      if (accepted > 0) 'Accepted ${_plural(accepted, 'commitment')}',
+      if (ap.lastMergedCount > 0)
+        'Merged ${_plural(ap.lastMergedCount, 'repeat')} (last run)',
+    ];
+    if (meetings.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _Eyebrow('THIS WEEK'),
+        const SizedBox(height: 8),
+        for (final g in meetings.take(5))
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+            decoration: _cardDecoration,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        meetingTitle(g.first.meeting.title),
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (newest != null &&
+                        g.first.meeting.id == newest.meeting.id &&
+                        ap.lastTemplateName != null)
+                      Pill(ap.lastTemplateName!, color: muted, fill: sideBg),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '${_plural(g.length, 'commitment')} · '
+                  '${whenLabel(g.first.meeting.startedAt)}',
+                  style: const TextStyle(fontSize: 12.5, color: muted),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 6),
-          Text(label, style: const TextStyle(fontSize: 12.5, color: muted)),
-        ],
-      ),
-    );
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: line),
-      ),
-      child: Row(
-        children: [
-          const Text(
-            'THIS WEEK',
-            style: TextStyle(
-              fontSize: 11,
-              letterSpacing: .8,
-              color: muted,
-              fontWeight: FontWeight.w600,
+        if (handled.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            decoration: _cardDecoration,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _Eyebrow('HANDLED FOR YOU'),
+                const SizedBox(height: 8),
+                for (final h in handled)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Text(
+                      h,
+                      style: const TextStyle(fontSize: 13, color: muted),
+                    ),
+                  ),
+              ],
             ),
           ),
-          const SizedBox(width: 18),
-          chip('${week.length}', 'promised', ink),
-          chip('$accepted', 'accepted', accent),
-          chip('$done', 'done', green),
         ],
-      ),
+      ],
     );
   }
 
@@ -170,7 +289,7 @@ class _InboxPageState extends State<InboxPage> {
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    final s = widget.services;
+    final s = services;
     final mine = board.count(Stage.mine);
     final follow = board.count(Stage.followUp);
     final rejected = board.count(Stage.rejected);
@@ -191,11 +310,7 @@ class _InboxPageState extends State<InboxPage> {
         child: Container(
           margin: const EdgeInsets.only(top: 24),
           padding: const EdgeInsets.fromLTRB(30, 30, 30, 26),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: line),
-          ),
+          decoration: _cardDecoration,
           child: Column(
             children: [
               Container(
@@ -203,11 +318,7 @@ class _InboxPageState extends State<InboxPage> {
                 height: 84,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(24),
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFE0EEEE), Color(0xFFDCE8FB)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
+                  color: soft,
                 ),
                 child: const Icon(Icons.check, size: 40, color: accent),
               ),
@@ -239,11 +350,13 @@ class _InboxPageState extends State<InboxPage> {
                 alignment: WrapAlignment.center,
                 children: [
                   FilledButton.icon(
+                    style: _btnShape,
                     icon: const Icon(Icons.fiber_manual_record, size: 14),
                     label: const Text('Record a meeting'),
                     onPressed: s.toggleRecording,
                   ),
                   OutlinedButton.icon(
+                    style: _outlineShape,
                     icon: const Icon(Icons.manage_search, size: 16),
                     label: Text(
                       board.scanning ? 'Scanning…' : 'Scan older meetings',
@@ -252,7 +365,8 @@ class _InboxPageState extends State<InboxPage> {
                   ),
                   if (rejected > 0)
                     OutlinedButton(
-                      onPressed: widget.onShowRejected,
+                      style: _outlineShape,
+                      onPressed: onShowRejected,
                       child: const Text('Review rejected'),
                     ),
                 ],
@@ -263,89 +377,439 @@ class _InboxPageState extends State<InboxPage> {
       ),
     );
   }
+}
 
-  Widget _card(List<BoardItem> group) {
-    final s = widget.services;
+final _cardDecoration = BoxDecoration(
+  color: Colors.white,
+  borderRadius: BorderRadius.circular(16),
+  border: Border.all(color: line),
+);
+
+final _btnShape = FilledButton.styleFrom(
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+);
+
+final _outlineShape = OutlinedButton.styleFrom(
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+);
+
+class _Eyebrow extends StatelessWidget {
+  const _Eyebrow(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: const TextStyle(
+      fontSize: 11,
+      letterSpacing: .8,
+      color: muted,
+      fontWeight: FontWeight.w700,
+    ),
+  );
+}
+
+/// One meeting's commitments awaiting a decision.
+class _NeedsLookCard extends StatelessWidget {
+  const _NeedsLookCard({
+    required this.group,
+    required this.services,
+    required this.onOpenSource,
+  });
+
+  final List<BoardItem> group;
+  final AppServices services;
+  final void Function(BoardItem item) onOpenSource;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = services;
     final meeting = group.first.meeting;
-    final open = !_collapsed.contains(meeting.id);
     final proposed = [
       for (final e in group)
         if (e.item.status == 'proposed') e.item,
     ];
-    final all = [for (final e in group) e.item];
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: line),
-      ),
+      decoration: _cardDecoration,
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          InkWell(
-            onTap: () => setState(
-              () => open
-                  ? _collapsed.add(meeting.id)
-                  : _collapsed.remove(meeting.id),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-              child: Row(
-                children: [
-                  Icon(
-                    open ? Icons.expand_more : Icons.chevron_right,
-                    size: 20,
-                    color: muted,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      meetingTitle(meeting.title),
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '${whenLabel(meeting.startedAt)} · ${group.length} to review',
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
+            child: Row(
+              children: [
+                const Text(
+                  'Needs a look',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(width: 10),
+                Pill(
+                  '${group.length} to review',
+                  color: amber,
+                  fill: amberSoft,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '${meetingTitle(meeting.title)} · '
+                    '${whenLabel(meeting.startedAt)}',
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12.5, color: muted),
                   ),
-                  const SizedBox(width: 8),
-                  if (proposed.isNotEmpty)
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(foregroundColor: green),
-                      onPressed: () => s.board.setStatusMany(proposed, 'open'),
-                      child: const Text('Accept all'),
-                    ),
-                  const SizedBox(width: 6),
+                ),
+                if (proposed.isNotEmpty)
                   OutlinedButton(
-                    style: OutlinedButton.styleFrom(foregroundColor: red),
-                    onPressed: () => s.board.setStatusUndoable(
-                      all,
-                      'dropped',
-                      'Rejected ${all.length} commitment${all.length == 1 ? '' : 's'}',
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: green,
+                      side: const BorderSide(color: green),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
-                    child: const Text('Reject all'),
+                    onPressed: () => s.board.setStatusMany(proposed, 'open'),
+                    child: Text('Keep all ${proposed.length}'),
                   ),
-                ],
-              ),
+              ],
             ),
           ),
-          if (open)
-            for (final e in group)
-              CommitmentLine(
-                store: s.store,
-                board: s.board,
-                entry: e,
-                onOpen: () => widget.onOpenSource(e),
-              ),
+          for (final e in group)
+            _ReviewRow(services: s, entry: e, onOpen: () => onOpenSource(e)),
         ],
       ),
     );
   }
+}
+
+class _ReviewRow extends StatelessWidget {
+  const _ReviewRow({
+    required this.services,
+    required this.entry,
+    required this.onOpen,
+  });
+
+  final AppServices services;
+  final BoardItem entry;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final board = services.board;
+    final item = entry.item;
+    final owner = item.owner;
+    Widget btn(String label, IconData icon, Color c, VoidCallback onTap) =>
+        Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: c,
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              side: const BorderSide(color: line),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: Icon(icon, size: 14),
+            label: Text(label),
+            onPressed: onTap,
+          ),
+        );
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: line)),
+      ),
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 11, 14, 11),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 15,
+                backgroundColor: soft,
+                child: Text(
+                  owner == null || owner.trim().isEmpty
+                      ? '·'
+                      : _initials(owner),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                      ),
+                    ),
+                    ItemQuote(store: services.store, itemId: item.id),
+                  ],
+                ),
+              ),
+              if (item.status == 'proposed')
+                btn(
+                  'Keep',
+                  Icons.check,
+                  green,
+                  () => board.setStatus(item, 'open'),
+                )
+              else ...[
+                btn(
+                  'Mine',
+                  Icons.person_outline,
+                  accent,
+                  () => board.setStatus(item, 'mine'),
+                ),
+                btn(
+                  'Follow up',
+                  Icons.reply,
+                  accent,
+                  () => board.setStatus(item, 'followup'),
+                ),
+              ],
+              btn(
+                'Drop',
+                Icons.close,
+                red,
+                () => board.setStatusUndoable(
+                  [item],
+                  'dropped',
+                  'Dropped 1 commitment',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dark card shown while a recording is running: elapsed time, source, live
+/// level waveform, the latest transcript lines and a Stop button.
+class _LiveCard extends StatefulWidget {
+  const _LiveCard({super.key, required this.capture, required this.onStop});
+
+  final MeetingCaptureController capture;
+  final VoidCallback onStop;
+
+  @override
+  State<_LiveCard> createState() => _LiveCardState();
+}
+
+class _LiveCardState extends State<_LiveCard> {
+  static const _bars = 36;
+  final _start = DateTime.now();
+  final _levels = List<double>.filled(_bars, 0);
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(milliseconds: 120), (_) {
+      final c = widget.capture;
+      final v = c.sourceLevel.value > c.micLevel.value
+          ? c.sourceLevel.value
+          : c.micLevel.value;
+      setState(() {
+        _levels
+          ..removeAt(0)
+          ..add(v.clamp(0.0, 1.0));
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  String get _elapsed {
+    final d = DateTime.now().difference(_start);
+    final m = d.inMinutes.toString().padLeft(2, '0');
+    final sec = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return d.inHours > 0 ? '${d.inHours}:$m:$sec' : '$m:$sec';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.capture.state;
+    final pulseOn =
+        DateTime.now().difference(_start).inMilliseconds % 1200 < 700;
+    final label = switch (state.phase) {
+      MeetingCapturePhase.starting => 'Starting',
+      MeetingCapturePhase.interrupted => 'Interrupted',
+      MeetingCapturePhase.stopping => 'Stopping',
+      _ => 'Recording',
+    };
+    final source = state.selectedSource?.name;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      decoration: BoxDecoration(
+        color: ink,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 220,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    AnimatedOpacity(
+                      duration: const Duration(milliseconds: 300),
+                      opacity: pulseOn ? 1 : .35,
+                      child: Container(
+                        width: 11,
+                        height: 11,
+                        decoration: const BoxDecoration(
+                          color: red,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '$label · $_elapsed',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14.5,
+                      ),
+                    ),
+                  ],
+                ),
+                if (source != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    source,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: .65),
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 30,
+                  child: CustomPaint(
+                    size: const Size(double.infinity, 30),
+                    painter: _WavePainter(List.of(_levels)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          Expanded(
+            child: ValueListenableBuilder<List<LiveLine>>(
+              valueListenable: widget.capture.liveLines,
+              builder: (_, lines, _) {
+                final recent = lines.length > 2
+                    ? lines.sublist(lines.length - 2)
+                    : lines;
+                if (recent.isEmpty) {
+                  return Text(
+                    'Listening…',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: .55),
+                      fontSize: 13,
+                    ),
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final l in recent)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: '${l.speaker}: ',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              TextSpan(text: l.text),
+                            ],
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+          const SizedBox(width: 16),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white.withValues(alpha: .14),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: widget.onStop,
+            child: const Text('Stop'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WavePainter extends CustomPainter {
+  _WavePainter(this.levels);
+
+  final List<double> levels;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = soft
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 3;
+    final step = size.width / levels.length;
+    for (var i = 0; i < levels.length; i++) {
+      final h = 3 + levels[i] * (size.height - 3);
+      final x = step * i + step / 2;
+      canvas.drawLine(
+        Offset(x, size.height / 2 - h / 2),
+        Offset(x, size.height / 2 + h / 2),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WavePainter old) => true;
 }
 
 /// Mine and Follow up, always visible beside the inbox and the meetings.

@@ -129,42 +129,16 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
       listenable: Listenable.merge([_board, _query]),
       builder: (_, _) {
         final entries = _entries(_query.text.trim().toLowerCase());
-        final meetings = {for (final e in _board.items) e.meeting.id}.length;
         return Padding(
           padding: const EdgeInsets.fromLTRB(28, 18, 28, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _activityCard(),
+              const SizedBox(height: 14),
               Row(
                 children: [
-                  const Text(
-                    'All commitments',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    '${_board.items.length} across $meetings meetings',
-                    style: const TextStyle(fontSize: 12.5, color: muted),
-                  ),
-                  const Spacer(),
-                  SizedBox(
-                    width: 320,
-                    child: TextField(
-                      controller: _query,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        prefixIcon: const Icon(Icons.search, size: 18),
-                        hintText: 'Search text, person or meeting',
-                        suffixIcon: _query.text.isEmpty
-                            ? null
-                            : IconButton(
-                                icon: const Icon(Icons.close, size: 16),
-                                onPressed: _query.clear,
-                              ),
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
+                  _filterBar(),
                   const SizedBox(width: 12),
                   SegmentedButton<_Group>(
                     showSelectedIcon: false,
@@ -181,20 +155,34 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
                     selected: {_group},
                     onSelectionChanged: (s) => setState(() => _group = s.first),
                   ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final f in _Filter.values)
-                    ChoiceChip(
-                      selected: _filter == f,
-                      label: Text('${f.label}  ${_count(f)}'),
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() => _filter = f),
+                  const Spacer(),
+                  SizedBox(
+                    width: 300,
+                    child: TextField(
+                      controller: _query,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        filled: true,
+                        fillColor: Colors.white,
+                        prefixIcon: const Icon(Icons.search, size: 18),
+                        hintText: 'Search commitments',
+                        suffixIcon: _query.text.isEmpty
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.close, size: 16),
+                                onPressed: _query.clear,
+                              ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: line),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: accent),
+                        ),
+                      ),
                     ),
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -227,6 +215,154 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
     );
   }
 
+  /// Commitments created per local day for the last seven days, oldest first.
+  Widget _activityCard() {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final days = [
+      for (var i = 6; i >= 0; i--) today.subtract(Duration(days: i)),
+    ];
+    final counts = List.filled(7, 0);
+    final meetingIds = <String>{};
+    for (final e in _board.items) {
+      final c = e.item.createdAt.toLocal();
+      final idx = DateTime(
+        c.year,
+        c.month,
+        c.day,
+      ).difference(days.first).inDays;
+      if (idx < 0 || idx > 6) continue;
+      counts[idx]++;
+      meetingIds.add(e.meeting.id);
+    }
+    final total = counts.fold<int>(0, (a, b) => a + b);
+    final peak = counts.fold<int>(0, (a, b) => a > b ? a : b);
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'Last 7 days',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+              const Spacer(),
+              Text(
+                '$total commitments across ${meetingIds.length} meetings',
+                style: const TextStyle(fontSize: 12.5, color: muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 84,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var i = 0; i < 7; i++) ...[
+                  if (i > 0) const SizedBox(width: 12),
+                  Expanded(
+                    child: Tooltip(
+                      message: '${counts[i]} on ${names[days[i].weekday - 1]}',
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text(
+                            names[days[i].weekday - 1],
+                            style: const TextStyle(fontSize: 12, color: muted),
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            height: counts[i] == 0
+                                ? 8
+                                : 14 + 40 * counts[i] / peak,
+                            decoration: BoxDecoration(
+                              color: counts[i] == 0
+                                  ? sideBg
+                                  : Color.lerp(
+                                      soft,
+                                      accent,
+                                      .35 + .65 * counts[i] / peak,
+                                    ),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterBar() => Container(
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: sideBg,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final f in _Filter.values)
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => setState(() => _filter = f),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
+                color: _filter == f ? Colors.white : null,
+                borderRadius: BorderRadius.circular(8),
+                border: _filter == f ? Border.all(color: line) : null,
+              ),
+              child: Text(
+                '${f.label} ${_count(f)}',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: _filter == f ? accent : muted,
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _avatar(String name) {
+    final parts = name.split(' ').where((w) => w.isNotEmpty).toList();
+    final initials = parts.isEmpty
+        ? '?'
+        : parts.take(2).map((w) => w[0].toUpperCase()).join();
+    return Container(
+      width: 30,
+      height: 30,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(color: soft, shape: BoxShape.circle),
+      child: Text(
+        initials,
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: accent,
+        ),
+      ),
+    );
+  }
+
   Widget _headerRow(_Header h) {
     final first = h.items.first;
     final byMeeting = h.mode == _Group.meeting;
@@ -253,16 +389,21 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
   Widget _row(BoardItem e) {
     final item = e.item;
     final dim = item.status == 'done' || item.status == 'dropped';
+    final waiting = item.status == 'followup'
+        ? DateTime.now().difference(e.meeting.startedAt).inDays
+        : null;
     return Container(
       margin: const EdgeInsets.only(bottom: 7),
       padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: line),
       ),
       child: Row(
         children: [
+          _avatar(_personOf(e)),
+          const SizedBox(width: 12),
           Expanded(
             child: InkWell(
               onTap: () => widget.onOpenSource(e),
@@ -286,7 +427,11 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
                       Text(
                         '${meetingTitle(e.meeting.title)} · '
                         '${_promised(e.meeting.startedAt)}',
-                        style: const TextStyle(fontSize: 12.5, color: muted),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: muted,
+                          fontStyle: FontStyle.italic,
+                        ),
                       ),
                       Pill(
                         _statusLabel(item.status),
@@ -300,6 +445,12 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
             ),
           ),
           const SizedBox(width: 12),
+          if (waiting != null && waiting > 0) ...[
+            Pill('waiting ${waiting}d', color: amber, fill: amberSoft),
+            const SizedBox(width: 10),
+          ],
+          _chipButton('Open meeting', () => widget.onOpenSource(e)),
+          const SizedBox(width: 8),
           ..._actions(item),
         ],
       ),
@@ -314,6 +465,10 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
         style: OutlinedButton.styleFrom(
           foregroundColor: accent,
           minimumSize: const Size(0, 30),
+          side: const BorderSide(color: line),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 10),
         ),
         onPressed: onTap,

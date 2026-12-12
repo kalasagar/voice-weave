@@ -3,12 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core_app/app_services.dart';
 import '../core_app/commitments_board.dart';
-
-const _ink = Color(0xFF1F2933);
-const _muted = Color(0xFF6B7780);
-const _accent = Color(0xFF1F5F64);
-const _green = Color(0xFF1B7F3B);
-const _red = Color(0xFFB3261E);
+import '../ui_kit/ds.dart';
 
 /// Commitments of one state as large cards you clear from the keyboard:
 /// J/K move, A accept, R reject, M mine, F follow up, D done, Space select,
@@ -110,7 +105,7 @@ class _TriageListState extends State<TriageList> {
               widget.stage == Stage.review
                   ? 'Inbox zero. Nothing to decide.'
                   : 'Nothing here.',
-              style: const TextStyle(color: _muted, fontSize: 15),
+              style: const TextStyle(color: muted, fontSize: 15),
             ),
           );
         }
@@ -182,7 +177,7 @@ class _TriageListState extends State<TriageList> {
                 style: const TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
-                  color: _accent,
+                  color: accent,
                 ),
               ),
             ),
@@ -190,11 +185,11 @@ class _TriageListState extends State<TriageList> {
           if (widget.stage == Stage.review) ...[
             TextButton(
               onPressed: () => setAll('open'),
-              child: const Text('Accept all', style: TextStyle(color: _green)),
+              child: const Text('Accept all', style: TextStyle(color: green)),
             ),
             TextButton(
               onPressed: () => setAll('dropped'),
-              child: const Text('Reject all', style: TextStyle(color: _red)),
+              child: const Text('Reject all', style: TextStyle(color: red)),
             ),
           ],
         ],
@@ -219,9 +214,9 @@ class _TriageListState extends State<TriageList> {
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: selected ? _accent : const Color(0xFFE6E9EC),
+            color: selected ? accent : line,
             width: selected ? 1.6 : 1,
           ),
         ),
@@ -245,8 +240,8 @@ class _TriageListState extends State<TriageList> {
                         fontSize: 16,
                         height: 1.35,
                         color: item.status == 'dropped' || item.status == 'done'
-                            ? _muted
-                            : _ink,
+                            ? muted
+                            : ink,
                         decoration: item.status == 'done'
                             ? TextDecoration.lineThrough
                             : null,
@@ -269,7 +264,7 @@ class _TriageListState extends State<TriageList> {
                         style: const TextStyle(
                           fontSize: 12.5,
                           fontStyle: FontStyle.italic,
-                          color: _muted,
+                          color: muted,
                         ),
                       ),
                     ),
@@ -280,7 +275,7 @@ class _TriageListState extends State<TriageList> {
                   onTap: () => widget.onOpenSource(entry),
                   child: Text(
                     '$title  ›',
-                    style: const TextStyle(fontSize: 12, color: _accent),
+                    style: const TextStyle(fontSize: 12, color: accent),
                   ),
                 ),
                 const Spacer(),
@@ -302,6 +297,9 @@ class _TriageListState extends State<TriageList> {
           foregroundColor: c,
           side: BorderSide(color: c.withValues(alpha: 0.5)),
           minimumSize: const Size(0, 34),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
         onPressed: () => board.setStatus(item, status),
         child: Text(selected ? '$label  $key' : label),
@@ -310,20 +308,20 @@ class _TriageListState extends State<TriageList> {
     switch (item.status) {
       case 'proposed':
         return [
-          b('Accept', 'A', _green, 'open'),
-          b('Reject', 'R', _red, 'dropped'),
+          b('Accept', 'A', green, 'open'),
+          b('Reject', 'R', red, 'dropped'),
         ];
       case 'open':
         return [
-          b('Mine', 'M', _accent, 'mine'),
-          b('Follow up', 'F', _accent, 'followup'),
-          b('Reject', 'R', _red, 'dropped'),
+          b('Mine', 'M', accent, 'mine'),
+          b('Follow up', 'F', accent, 'followup'),
+          b('Reject', 'R', red, 'dropped'),
         ];
       case 'mine':
       case 'followup':
-        return [b('Done', 'D', _green, 'done')];
+        return [b('Done', 'D', green, 'done')];
       case 'dropped':
-        return [b('Restore', '', _muted, 'proposed')];
+        return [b('Restore', '', muted, 'proposed')];
       default:
         return const [];
     }

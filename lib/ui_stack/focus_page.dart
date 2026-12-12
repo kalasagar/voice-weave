@@ -5,6 +5,7 @@ import '../core_app/app_services.dart';
 import '../core_app/commitments_board.dart';
 import '../core_app/debug_hooks.dart';
 import '../core_app/toaster.dart';
+import '../features/commitments/commitment_dedupe.dart';
 import '../features/commitments/copilot_session_launcher.dart';
 import '../features/commitments/focus_pins.dart';
 import '../features/commitments/nudge_drafter.dart';
@@ -36,6 +37,9 @@ class FocusPage extends StatefulWidget {
 
 class _FocusPageState extends State<FocusPage> {
   bool _mine = true;
+
+  /// How the same list is grouped: 0 meeting, 1 person, 2 due.
+  int _group = 0;
 
   /// Files chosen per meeting: 'summary', 'transcript', 'notes'. Summary is
   /// ticked by default; nothing else is attached unless you choose it.
@@ -82,25 +86,7 @@ class _FocusPageState extends State<FocusPage> {
 
   static int _days(DateTime d) => DateTime.now().difference(d).inDays;
 
-  static String _age(DateTime d) {
-    final n = _days(d);
-    return n <= 0
-        ? 'promised today'
-        : n == 1
-        ? 'promised yesterday'
-        : 'promised $n days ago';
-  }
-
   static String _cap(String t) => t[0].toUpperCase() + t.substring(1);
-
-  static Color _ageColor(DateTime d) {
-    final n = _days(d);
-    return n >= 4
-        ? red
-        : n >= 2
-        ? amber
-        : muted;
-  }
 
   Future<MeetingFiles> _probe(String meetingId) => _probes.putIfAbsent(
     meetingId,
@@ -141,20 +127,31 @@ class _FocusPageState extends State<FocusPage> {
         // Ticks that belong to the other tab or to finished items drop away.
         final live = {for (final i in board.items) i.item.id};
         board.selected.removeWhere((id) => !live.contains(id));
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(26, 18, 26, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _header(board, mine.length, waiting.length, tabItems),
-              const SizedBox(height: 14),
-              Expanded(
-                child: tabItems.isEmpty
-                    ? (_mine ? _mineEmpty(board) : _followEmpty())
-                    : _body(board, tabItems),
+        return Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(26, 18, 26, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _header(board, mine.length, waiting.length, tabItems),
+                  const SizedBox(height: 14),
+                  Expanded(
+                    child: tabItems.isEmpty
+                        ? (_mine ? _mineEmpty(board) : _followEmpty())
+                        : _body(board, tabItems),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+            if (board.selected.isNotEmpty)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 18,
+                child: Center(child: _selectionBar(board)),
+              ),
+          ],
         );
       },
     );
@@ -200,26 +197,45 @@ class _FocusPageState extends State<FocusPage> {
     final planned = tabItems
         .where((i) => FocusPins.instance.isPinned(i.item.id))
         .length;
+    Widget seg(List<Widget> kids) => Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: sideBg,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: kids),
+    );
+    Widget groupTab(String label, int g) => InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => setState(() => _group = g),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: _group == g ? Colors.white : null,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: _group == g ? accent : muted,
+          ),
+        ),
+      ),
+    );
     return Row(
       children: [
-        const Text(
-          'Focus',
-          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(width: 16),
-        Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF1F3F5),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              tab('Mine', mine, _mine, () => _switchTab(true)),
-              tab('Follow up', follow, !_mine, () => _switchTab(false)),
-            ],
-          ),
-        ),
+        seg([
+          tab('Mine', mine, _mine, () => _switchTab(true)),
+          tab('Follow up', follow, !_mine, () => _switchTab(false)),
+        ]),
+        const SizedBox(width: 12),
+        seg([
+          groupTab('Meeting', 0),
+          groupTab('Person', 1),
+          groupTab('Due', 2),
+        ]),
         const Spacer(),
         if (_mine && planned > 0) ...[
           Pill('$planned planned for today', color: accent, fill: soft),
@@ -237,9 +253,7 @@ class _FocusPageState extends State<FocusPage> {
   // ----- layout -----
 
   Widget _body(CommitmentsBoard board, List<BoardItem> tabItems) {
-    final groups = _mine
-        ? _mineGroups(board, tabItems)
-        : _personGroups(board, tabItems);
+    final groups = _groups(board, tabItems);
     return LayoutBuilder(
       builder: (context, c) {
         final panel = _panel(board, tabItems);
@@ -299,8 +313,7 @@ class _FocusPageState extends State<FocusPage> {
 
   BoxDecoration get _card => BoxDecoration(
     color: Colors.white,
-    borderRadius: BorderRadius.circular(14),
-    border: Border.all(color: line),
+    borderRadius: BorderRadius.circular(16),
   );
 
   Widget _check(CommitmentsBoard board, List<String> ids) {
@@ -421,6 +434,8 @@ class _FocusPageState extends State<FocusPage> {
             value: picked,
             onChanged: (_) => board.toggle(e.item.id),
           ),
+          _avatar(_owner(e)),
+          const SizedBox(width: 10),
           Expanded(
             child: InkWell(
               onTap: () => widget.onOpenSource(e),
@@ -436,29 +451,22 @@ class _FocusPageState extends State<FocusPage> {
               ),
             ),
           ),
-          Text(
-            _age(e.item.createdAt).replaceFirst('promised ', ''),
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: _ageColor(e.item.createdAt),
-            ),
-          ),
+          _thread(e),
+          const SizedBox(width: 12),
           Tooltip(
             message: pinned ? 'Remove from today' : 'Plan for today',
-            child: IconButton(
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                Icons.wb_sunny_outlined,
-                size: 18,
-                color: pinned ? accent : muted,
-              ),
+            child: OutlinedButton(
               style: pinned
-                  ? IconButton.styleFrom(backgroundColor: soft)
+                  ? OutlinedButton.styleFrom(
+                      backgroundColor: soft,
+                      foregroundColor: accent,
+                    )
                   : null,
               onPressed: () => FocusPins.instance.toggle(e.item.id),
+              child: Text(pinned ? 'Today ✓' : 'Today'),
             ),
           ),
+          const SizedBox(width: 6),
           OutlinedButton.icon(
             icon: const Icon(Icons.check, size: 15),
             label: const Text('Done'),
@@ -497,8 +505,35 @@ class _FocusPageState extends State<FocusPage> {
     r'^([A-Z][\w.\-]*(?: [A-Z][\w.\-]*)?) (?:will|to|should) ',
   );
 
-  static String _person(BoardItem e) =>
-      _who.firstMatch(e.item.text)?.group(1) ?? e.item.owner ?? 'Someone';
+  static const _generic = {
+    'speaker',
+    'you',
+    'me',
+    'them',
+    'someone',
+    'somebody',
+    'unknown',
+    'everyone',
+    'we',
+    'i',
+    'they',
+  };
+
+  /// A real person's name, or 'You' (mine) / 'Unassigned' (follow-up) when the
+  /// commitment names nobody or only a speaker label.
+  static String _owner(BoardItem e) {
+    final named = commitmentOwner(e.item.text) != null
+        ? _who.firstMatch(e.item.text)?.group(1)
+        : null;
+    final o = e.item.owner?.trim();
+    final fromField =
+        o != null && o.isNotEmpty && !_generic.contains(o.toLowerCase())
+        ? o
+        : null;
+    return named ??
+        fromField ??
+        (e.item.status == 'mine' ? 'You' : 'Unassigned');
+  }
 
   static String _task(BoardItem e) {
     final m = RegExp(
@@ -507,38 +542,210 @@ class _FocusPageState extends State<FocusPage> {
     return _cap(m?.group(1) ?? e.item.text);
   }
 
-  List<Widget> _personGroups(CommitmentsBoard board, List<BoardItem> items) {
+  static String _initials(String name) {
+    final p = name.trim().split(RegExp(r'\s+'));
+    return (p.length > 1 ? p.first[0] + p.last[0] : p.first[0]).toUpperCase();
+  }
+
+  Widget _avatar(String name) => CircleAvatar(
+    radius: 14,
+    backgroundColor: soft,
+    child: Text(
+      _initials(name),
+      style: const TextStyle(
+        color: accent,
+        fontWeight: FontWeight.w700,
+        fontSize: 11,
+      ),
+    ),
+  );
+
+  Widget _waitChip(DateTime created) {
+    final n = _days(created);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: amberSoft,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        n <= 0 ? 'waiting today' : 'waiting ${n}d',
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: amber,
+        ),
+      ),
+    );
+  }
+
+  /// Four dots: said, accepted, nudged, done. Said and accepted are true for
+  /// anything on this page; the third fills from a nudge drafted this session
+  /// (follow-ups) or a "today" pin (mine). Done items leave the list.
+  Widget _thread(BoardItem e) {
+    final third = e.item.status == 'mine'
+        ? FocusPins.instance.isPinned(e.item.id)
+        : (_drafts[e.item.id]?.text != null);
+    final filled = 2 + (third ? 1 : 0);
+    return Tooltip(
+      message: e.item.status == 'mine'
+          ? 'Said · Accepted · Planned · Done'
+          : 'Said · Accepted · Nudged · Done',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var k = 0; k < 4; k++)
+            Container(
+              width: 8,
+              height: 8,
+              margin: EdgeInsets.only(left: k == 0 ? 0 : 4),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: k < filled ? accent : line,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static const _dueOrder = ['Overdue', 'Today', 'This week', 'Later', 'Older'];
+
+  static String _bucket(BoardItem e) {
+    final due = e.item.dueAt;
+    if (due != null) {
+      final d = due.difference(DateTime.now()).inDays;
+      return due.isBefore(DateTime.now()) && d < 0
+          ? 'Overdue'
+          : d <= 0
+          ? 'Today'
+          : d <= 7
+          ? 'This week'
+          : 'Later';
+    }
+    final n = _days(e.item.createdAt);
+    return n <= 0
+        ? 'Today'
+        : n < 7
+        ? 'This week'
+        : 'Older';
+  }
+
+  List<Widget> _groups(CommitmentsBoard board, List<BoardItem> items) {
+    if (_group == 0 && _mine) return _mineGroups(board, items);
     final by = <String, List<BoardItem>>{};
-    for (final e in items) {
-      by.putIfAbsent(_person(e), () => []).add(e);
+    final person = _group == 1;
+    if (_group == 2) {
+      for (final k in _dueOrder) {
+        final l = [
+          for (final e in items)
+            if (_bucket(e) == k) e,
+        ];
+        if (l.isNotEmpty) by[k] = l;
+      }
+    } else {
+      for (final e in items) {
+        by.putIfAbsent(person ? _owner(e) : e.meeting.id, () => []).add(e);
+      }
     }
     return [
       for (final entry in by.entries)
         _groupCard(
           board: board,
           items: entry.value,
-          title: Row(
-            children: [
-              CircleAvatar(
-                radius: 13,
-                backgroundColor: soft,
-                child: Text(
-                  entry.key[0],
-                  style: const TextStyle(
-                    color: accent,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12,
-                  ),
+          title: person
+              ? Row(
+                  children: [
+                    _avatar(entry.key),
+                    const SizedBox(width: 8),
+                    _gTitle(entry.key),
+                  ],
+                )
+              : _gTitle(
+                  _group == 2
+                      ? entry.key
+                      : meetingTitle(entry.value.first.meeting.title),
                 ),
-              ),
-              const SizedBox(width: 8),
-              _gTitle(entry.key),
-            ],
-          ),
-          sub: 'owes you ${entry.value.length}',
-          row: (e) => _followRow(board, entry.key, e),
+          sub: _group == 0
+              ? '${whenLabel(entry.value.first.meeting.startedAt)} · ${entry.value.length}'
+              : person && !_mine
+              ? 'owes you ${entry.value.length}'
+              : '${entry.value.length} commitment${entry.value.length == 1 ? '' : 's'}',
+          row: (e) => _mine
+              ? _mineRow(board, e, FocusPins.instance.isPinned(e.item.id))
+              : _followRow(board, _owner(e), e),
+          trailing: person && !_mine
+              ? OutlinedButton.icon(
+                  icon: const Icon(Icons.chat_bubble_outline, size: 14),
+                  label: const Text('Nudge all'),
+                  onPressed: () async {
+                    for (final e in entry.value) {
+                      await _startNudge(entry.key, e);
+                    }
+                  },
+                )
+              : null,
         ),
     ];
+  }
+
+  Widget _selectionBar(CommitmentsBoard board) {
+    final chosen = [
+      for (final i in board.items)
+        if (board.selected.contains(i.item.id)) i,
+    ];
+    Widget btn(String label, VoidCallback tap, {bool primary = false}) =>
+        TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: Colors.white,
+            backgroundColor: primary ? accent : null,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          onPressed: tap,
+          child: Text(label),
+        );
+    return Material(
+      color: ink,
+      borderRadius: BorderRadius.circular(14),
+      elevation: 6,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 8, 8, 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${chosen.length} selected',
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 12),
+            if (_mine)
+              btn('Pin to Today', () {
+                for (final i in chosen) {
+                  if (!FocusPins.instance.isPinned(i.item.id)) {
+                    FocusPins.instance.toggle(i.item.id);
+                  }
+                }
+              }),
+            btn('Done', () {
+              for (final i in chosen) {
+                FocusPins.instance.drop(i.item.id);
+              }
+              board.setStatusUndoable(
+                [for (final i in chosen) i.item],
+                'done',
+                'Marked as done',
+              );
+            }),
+            btn('Work with Copilot', () => _start(board), primary: true),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _followRow(CommitmentsBoard board, String name, BoardItem e) {
@@ -557,6 +764,8 @@ class _FocusPageState extends State<FocusPage> {
                 value: picked,
                 onChanged: (_) => board.toggle(e.item.id),
               ),
+              _avatar(name),
+              const SizedBox(width: 10),
               Expanded(
                 child: InkWell(
                   onTap: () => widget.onOpenSource(e),
@@ -572,30 +781,16 @@ class _FocusPageState extends State<FocusPage> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        Text(
-                          meetingTitle(e.meeting.title),
-                          style: const TextStyle(fontSize: 12, color: muted),
-                        ),
+                        _quoteLine(e.item.id),
                       ],
                     ),
                   ),
                 ),
               ),
-              Icon(
-                Icons.schedule,
-                size: 15,
-                color: _ageColor(e.item.createdAt),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                _cap(_age(e.item.createdAt)),
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: _ageColor(e.item.createdAt),
-                ),
-              ),
+              _waitChip(e.item.createdAt),
               const SizedBox(width: 10),
+              _thread(e),
+              const SizedBox(width: 12),
               (draft == null ? FilledButton.icon : OutlinedButton.icon)(
                 icon: const Icon(Icons.chat_bubble_outline, size: 15),
                 label: const Text('Nudge'),
@@ -606,7 +801,7 @@ class _FocusPageState extends State<FocusPage> {
               const SizedBox(width: 6),
               OutlinedButton.icon(
                 icon: const Icon(Icons.check, size: 15),
-                label: const Text('Got it'),
+                label: const Text('Done'),
                 onPressed: () =>
                     board.setStatusUndoable([e.item], 'done', 'Marked as done'),
               ),
@@ -1107,7 +1302,7 @@ class _FocusPageState extends State<FocusPage> {
                 width: double.infinity,
                 child: FilledButton.icon(
                   icon: const Icon(Icons.play_arrow, size: 18),
-                  label: const Text('Start session'),
+                  label: const Text('Start in Copilot'),
                   onPressed: () => _start(board),
                 ),
               ),
