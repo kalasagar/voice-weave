@@ -284,11 +284,8 @@ class McpHost {
 
   /// The exact pieces of `copilot mcp add VoiceWeave -- <command> <args>`.
   Future<({String name, String command, List<String> args})>
-  registration() async => (
-    name: mcpServerName,
-    command: await installShim(),
-    args: [socketPath],
-  );
+  registration() async =>
+      (name: mcpServerName, command: await installShim(), args: [socketPath]);
 
   /// Removes sockets left by earlier releases (one per Copilot session) and
   /// session folders older than a day.
@@ -326,11 +323,14 @@ class McpHost {
     await dir.create(recursive: true);
     final file = File('${dir.path}/vw-mcp-shim');
     final data = await rootBundle.load('assets/helpers/vw-mcp-shim');
-    if (!await file.exists() || await file.length() != data.lengthInBytes) {
-      await file.writeAsBytes(
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-        flush: true,
-      );
+    final bundled = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
+    );
+    // Compare content, not just size: a rebuilt shim can keep the same size.
+    if (!await file.exists() ||
+        !listEquals(await file.readAsBytes(), bundled)) {
+      await file.writeAsBytes(bundled, flush: true);
       await Process.run('chmod', ['755', file.path]);
     }
     return file.path;
