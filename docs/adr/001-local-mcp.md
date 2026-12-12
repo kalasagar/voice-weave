@@ -15,7 +15,7 @@ Copilot sessions started from Focus received a folder of decrypted transcript, s
 - **E** Keep the folder export and add cleanup. Rejected as the target: plaintext residue (red-team, high severity).
 
 ## Decision
-B. The app listens on one Unix socket per Copilot session, inside a 0700 folder. The socket path is the unguessable session credential. The app answers MCP calls from the store, and only for what the user attached in the Focus panel (per meeting: summary, transcript, notes). The shim is a small pure-Dart executable bundled as an app asset. The stock macOS netcat is blocked by LinkedIn security policy and is not used.
+B. The app listens on one Unix socket per Copilot session, inside a 0700 folder. The socket path is the unguessable session credential. The app answers MCP calls from the store, and only for what the user attached in the Focus panel (per meeting: summary, transcript, notes). The shim is a small pure-Dart executable bundled as an app asset. The stock macOS netcat is not used, because it is not reliably available.
 
 ## Guardrails (from the red-team and operability critics)
 Read-only in phase 1. Never audio. Scope is enforced in the app, not by the session. Meeting text is returned inside explicit "untrusted data" framing. Transcript reads are chunked and size-capped. Every call is logged (tool and ids, never content) to `~/Library/Logs/VoiceWeave/mcp.log`. Sockets close on app quit and after 12 hours; stale sockets and old session folders are swept at launch. No plaintext meeting files are written to disk.
