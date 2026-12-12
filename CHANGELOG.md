@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.3.0
+
+### Changed
+- New look: warm paper palette with a teal accent, labelled icon rail, and a ⌘K command palette (go to a page, start or stop recording, new note, search).
+- Inbox: a live recording card with waveform and live lines, a receipt for the newest processed meeting, "Needs a look" per meeting with Keep, Drop, Keep all and Drop all (undoable), and a "This week" column.
+- Focus: group by Meeting, Person or Due; "waiting Nd" age on follow-ups; progress dots; Nudge all per person; a selection bar.
+- All commitments: a 7-day activity strip and a Meeting or Person grouping.
+- Meeting page opens on an Overview: the transcript with commitment lines highlighted beside the meeting's commitments and summary, plus Work with Copilot for that meeting.
+- Copilot sessions now start in their own folder with a workspace `.mcp.json`, so the local MCP server loads even where an extra MCP config is blocked.
+
+### Fixed
+- The Inbox recording card no longer breaks while a call is recording, and keeps its elapsed time when you leave and return.
+- Done on a selection acts only on the open tab; Enter in the command palette searches instead of running a command.
+
+### Removed
+- The "Show page names beside the icons" and "Always show Mine and Follow up" settings, which the new layout makes redundant.
+
 ## 2.2.0
 
 ### Added

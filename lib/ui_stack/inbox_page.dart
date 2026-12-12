@@ -209,8 +209,8 @@ class InboxPage extends StatelessWidget {
         .length;
     final handled = [
       if (meetings.isNotEmpty)
-        'Captured ${_plural(meetings.length, 'meeting')}',
-      if (accepted > 0) 'Accepted ${_plural(accepted, 'commitment')}',
+        '${_plural(meetings.length, 'meeting')} with commitments this week',
+      if (accepted > 0) '${_plural(accepted, 'commitment')} in your lists now',
       if (ap.lastMergedCount > 0)
         'Merged ${_plural(ap.lastMergedCount, 'repeat')} (last run)',
     ];
@@ -264,7 +264,7 @@ class InboxPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const _Eyebrow('HANDLED FOR YOU'),
+                const _Eyebrow('RIGHT NOW'),
                 const SizedBox(height: 8),
                 for (final h in handled)
                   Padding(
