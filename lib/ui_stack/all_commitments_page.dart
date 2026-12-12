@@ -453,11 +453,6 @@ class _AllCommitmentsPageState extends State<AllCommitmentsPage> {
                     opacity: dim ? .6 : 1,
                     child: railText(item.text, keepVerb: true, size: 14.5),
                   ),
-                  ItemQuote(
-                    key: ValueKey(item.id),
-                    store: widget.services.store,
-                    itemId: item.id,
-                  ),
                   const SizedBox(height: 3),
                   Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,

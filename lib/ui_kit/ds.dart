@@ -110,9 +110,9 @@ Widget roundIcon(IconData icon, Color color, String tip, VoidCallback onTap) =>
       ),
     );
 
-/// One commitment: the sentence, its quote, a due date, and only the actions
-/// that still apply. Proposed items get tick and cross; accepted items are
-/// assigned (Me or Follow up) once, and then the choice is gone.
+/// One commitment, kept light: a round check, the sentence, and a menu for
+/// every other move. The round check accepts a proposed item, completes an
+/// accepted one, and puts a finished one back.
 class CommitmentLine extends StatelessWidget {
   const CommitmentLine({
     super.key,
@@ -133,77 +133,89 @@ class CommitmentLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final item = entry.item;
     final due = dueLabel(item.dueAt);
-    // A finished or rejected item shows one quiet way back; the full set of
-    // moves lives on the Commitments page.
-    final all = movesFor(item.status);
-    final muted_ = item.status == 'done' || item.status == 'dropped';
-    final moves = muted_ ? all.take(1).toList() : all;
-    final trailing = <Widget>[
-      for (var i = 0; i < moves.length; i++) ...[
-        if (i > 0) const SizedBox(width: 6),
-        switch (moves[i].status) {
-          'dropped' => roundIcon(
-            Icons.close,
-            red,
-            moves[i].label,
-            () => _go(moves[i]),
-          ),
-          'done' || 'open' => roundIcon(
-            Icons.check,
-            green,
-            moves[i].label,
-            () => _go(moves[i]),
-          ),
-          _ => _assign(moves[i].label, () => _go(moves[i])),
-        },
-      ],
+    final moves = movesFor(item.status);
+    final done = item.status == 'done';
+    final rejected = item.status == 'dropped';
+    final dim = done || rejected;
+    // The round check is the primary move; the rest go in the menu.
+    final primary = switch (item.status) {
+      'proposed' => moves.first,
+      'mine' || 'followup' => moves.firstWhere((m) => m.status == 'done'),
+      'done' => moves.first,
+      _ => null,
+    };
+    final rest = [
+      for (final m in moves)
+        if (m != primary) m,
     ];
-    return Container(
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: line)),
-      ),
-      padding: EdgeInsets.fromLTRB(indent, 11, 16, 11),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InkWell(
-            onTap: onOpen,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text.rich(
-                  _withOwner(item.text, muted_),
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    height: 1.35,
-                    color: muted_ ? muted : ink,
-                    decoration: item.status == 'done'
-                        ? TextDecoration.lineThrough
-                        : null,
+    return InkWell(
+      onTap: onOpen,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(indent, 9, 8, 9),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (primary != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 1, right: 10),
+                child: Tooltip(
+                  message: done ? 'Put back' : primary.label,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => _go(primary),
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: done ? green : null,
+                        border: Border.all(
+                          color: done ? green : muted,
+                          width: 1.5,
+                        ),
+                      ),
+                      child: done
+                          ? const Icon(
+                              Icons.check,
+                              size: 13,
+                              color: Colors.white,
+                            )
+                          : null,
+                    ),
                   ),
                 ),
-                ItemQuote(
-                  key: ValueKey(item.id),
-                  store: store,
-                  itemId: item.id,
+              )
+            else
+              const SizedBox(width: 30),
+            Expanded(
+              child: Text.rich(
+                _withOwner(item.text, dim),
+                style: TextStyle(
+                  fontSize: 14.5,
+                  height: 1.35,
+                  color: dim ? muted : ink,
+                  decoration: done ? TextDecoration.lineThrough : null,
                 ),
-              ],
-            ),
-          ),
-          if (trailing.isNotEmpty || due.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Row(
-                children: [
-                  if (due.isNotEmpty) ...[
-                    Pill(due, color: amber, fill: const Color(0x1FB26A00)),
-                    const SizedBox(width: 10),
-                  ],
-                  ...trailing,
-                ],
               ),
             ),
-        ],
+            if (due.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Pill(due, color: amber, fill: const Color(0x1FB26A00)),
+            ],
+            if (rest.isNotEmpty)
+              PopupMenuButton<StatusMove>(
+                tooltip: 'More',
+                padding: EdgeInsets.zero,
+                iconSize: 18,
+                icon: const Icon(Icons.more_horiz, color: muted),
+                onSelected: _go,
+                itemBuilder: (_) => [
+                  for (final m in rest)
+                    PopupMenuItem(value: m, child: Text(m.label)),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -226,14 +238,4 @@ class CommitmentLine extends StatelessWidget {
 
   void _go(StatusMove m) =>
       board.setStatusUndoable([entry.item], m.status, m.message);
-
-  Widget _assign(String label, VoidCallback onTap) => OutlinedButton(
-    style: OutlinedButton.styleFrom(
-      foregroundColor: accent,
-      minimumSize: const Size(0, 30),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-    ),
-    onPressed: onTap,
-    child: Text(label),
-  );
 }

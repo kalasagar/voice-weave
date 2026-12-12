@@ -4,7 +4,7 @@
 
 ### Changed
 - One Commitments page replaces All, Mine, Follow up and Rejected.
-- In a meeting, commitment actions sit under the sentence instead of squeezing it, the side panel is wider, and a done or rejected item shows one way back.
+- In a meeting, each commitment is a round check, the sentence and a "more" menu. The quote lines under commitments are gone from the meeting view and the Commitments page, and the side panel is wider.
 
 ## 2.6.2
 
