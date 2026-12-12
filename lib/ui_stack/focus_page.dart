@@ -48,6 +48,7 @@ class _FocusPageState extends State<FocusPage> {
   final _drafts = <String, _Draft>{};
   final _quotes = <String, Future<String>>{};
   final _probes = <String, Future<MeetingFiles>>{};
+  int _lastBoardSize = -1;
   final _nudger = NudgeDrafter();
 
   AppServices get s => widget.services;
@@ -130,6 +131,12 @@ class _FocusPageState extends State<FocusPage> {
           for (final i in board.items)
             if (i.stage == Stage.followUp) i,
         ]..sort((a, b) => a.item.createdAt.compareTo(b.item.createdAt));
+        // Files can appear after a meeting finishes processing, so re-probe
+        // when the board reloads.
+        if (board.items.length != _lastBoardSize) {
+          _lastBoardSize = board.items.length;
+          _probes.clear();
+        }
         final tabItems = _mine ? mine : waiting;
         // Ticks that belong to the other tab or to finished items drop away.
         final live = {for (final i in board.items) i.item.id};

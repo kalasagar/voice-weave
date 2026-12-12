@@ -117,11 +117,20 @@ class McpSession {
           .cast<List<int>>()
           .transform(utf8.decoder)
           .transform(const LineSplitter());
-      lines.listen((line) async {
-        if (line.trim().isEmpty) return;
-        final reply = await _handle(line);
-        if (reply != null) client.write('${jsonEncode(reply)}\n');
-      }, onError: (_) => client.destroy());
+      lines.listen(
+        (line) async {
+          if (line.trim().isEmpty) return;
+          final reply = await _handle(line);
+          if (reply == null) return;
+          try {
+            client.write('${jsonEncode(reply)}\n');
+          } catch (_) {
+            // The shim already disconnected; nothing left to answer.
+          }
+        },
+        onError: (_) => client.destroy(),
+        cancelOnError: true,
+      );
     });
   }
 
@@ -377,12 +386,16 @@ class McpSession {
 
   Future<String> _quotes(String itemId) async {
     try {
-      final page = await _store.listFollowUpItemSources(itemId, limit: 3);
+      final page = await _store.listFollowUpItemSources(itemId, limit: 10);
+      // Quotes are transcript text: show only those from meetings whose
+      // transcript this session may read.
       return [
         for (final e in page.sources)
-          if (e.source.reference?.quote != null)
+          if (e.source.reference != null &&
+              (scope.meeting(e.source.reference!.meetingId)?.transcript ??
+                  false))
             '  quote: "${e.source.reference!.quote}"',
-      ].join('\n');
+      ].take(3).join('\n');
     } catch (_) {
       return '';
     }
@@ -534,37 +547,48 @@ class McpSession {
         'from get_transcript.',
       );
     }
+    // Reserve the slot before any await so parallel calls cannot overshoot.
+    if (_proposed >= maxProposals) {
+      throw _ToolError(
+        'This session already proposed $maxProposals commitments.',
+      );
+    }
+    _proposed++;
     String id() => List.generate(
       16,
       (_) => _random.nextInt(256),
     ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     final itemId = id();
     final now = DateTime.now();
-    await _store.createFollowUpItem(
-      FollowUpItem(
-        id: itemId,
-        kind: FollowUpKind.commitment,
-        text: text,
-        status: 'proposed',
-        version: 0,
-        createdAt: now,
+    try {
+      await _store.createFollowUpItem(
+        FollowUpItem(
+          id: itemId,
+          kind: FollowUpKind.commitment,
+          text: text,
+          status: 'proposed',
+          version: 0,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await _store.addFollowUpItemSource(
+        itemId: itemId,
+        expectedVersion: 0,
+        reference: SourceReference(
+          meetingId: m.id,
+          revisionId: t.id,
+          segmentId: seg.id,
+          startOffset: at,
+          endOffset: at + quote.length,
+          quote: quote,
+        ),
         updatedAt: now,
-      ),
-    );
-    await _store.addFollowUpItemSource(
-      itemId: itemId,
-      expectedVersion: 0,
-      reference: SourceReference(
-        meetingId: m.id,
-        revisionId: t.id,
-        segmentId: seg.id,
-        startOffset: at,
-        endOffset: at + quote.length,
-        quote: quote,
-      ),
-      updatedAt: now,
-    );
-    _proposed++;
+      );
+    } catch (_) {
+      _proposed--;
+      rethrow;
+    }
     await _onChanged?.call();
     return 'Proposed. It is in the user\'s Inbox to accept or reject '
         '($_proposed of $maxProposals for this session).';

@@ -66,19 +66,49 @@ Future<int> removeMeetingsOlderThan(
   }
   var removed = 0;
   for (final id in old) {
+    // Only meetings brought in from Vaani; recordings made here are kept.
+    if (!id.startsWith('vaani-')) continue;
     try {
-      final plan = await store.planMeetingDeletion(id);
-      await store.deleteMeeting(
-        id,
-        choices: {
-          for (final a in plan.affectedFollowUpItems.items)
-            a.item.id: FollowUpDeletionChoice.deleteItem,
-        },
-      );
+      // Every affected commitment, a page at a time. Commitments that also
+      // cite a newer meeting are kept (detached from this one).
+      final choices = <String, FollowUpDeletionChoice>{};
+      String? after;
+      do {
+        final page = await store.meetingFollowUpImpact(
+          id,
+          limit: 25,
+          afterId: after,
+        );
+        for (final a in page.items) {
+          final shared = await _citesOtherMeeting(store, a.item.id, id);
+          choices[a.item.id] = shared
+              ? FollowUpDeletionChoice.keepDetached
+              : FollowUpDeletionChoice.deleteItem;
+        }
+        after = page.nextAfterId;
+      } while (after != null);
+      await store.deleteMeeting(id, choices: choices);
       removed++;
     } catch (_) {
       // One stubborn meeting should not stop the rest.
     }
   }
   return removed;
+}
+
+Future<bool> _citesOtherMeeting(
+  EncryptedMeetingStore store,
+  String itemId,
+  String meetingId,
+) async {
+  try {
+    final page = await store.listFollowUpItemSources(itemId, limit: 25);
+    return page.sources.any(
+      (e) =>
+          e.source.reference != null &&
+          e.source.reference!.meetingId != meetingId,
+    );
+  } catch (_) {
+    return true; // When unsure, keep the commitment.
+  }
 }

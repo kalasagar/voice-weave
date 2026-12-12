@@ -167,6 +167,7 @@ class VaaniImporter {
       final info = _readWavHeader(head);
       if (info == null) return false;
       final (dataStart, declared, rate, channels) = info;
+      if (channels < 1 || rate < 1) return false;
       // Trust the file over a header that was never finalised.
       final available = await file.length() - dataStart;
       final dataLength = declared == 0 || declared > available

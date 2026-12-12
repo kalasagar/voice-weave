@@ -905,15 +905,39 @@ class _MainAppState extends State<MainApp> {
     if (stage == _lastAutopilotStage) return;
     _lastAutopilotStage = stage;
     if (stage == AutopilotStage.done) {
-      final n = autopilot.lastCommitmentCount;
-      _menuBar?.toast(
-        n > 0
-            ? 'Notes ready · $n commitment${n == 1 ? '' : 's'} to review'
-            : 'Notes ready',
-      );
+      // Only the automatic post-meeting run announces itself; a manual rerun
+      // ends with a quoted template name and the user is already watching it.
+      final message = autopilot.status.message ?? '';
+      if (message.startsWith('"')) return;
+      _menuBar?.toast(_autopilotSummaryLine(autopilot));
     } else if (stage == AutopilotStage.error) {
       _menuBar?.toast(autopilot.status.message ?? 'Something went wrong');
     }
+  }
+
+  /// One line telling the user what was automated and what to review.
+  String _autopilotSummaryLine(MeetingAutopilot autopilot) {
+    if ((autopilot.status.message ?? '').startsWith('Transcript ready')) {
+      return 'Transcript ready';
+    }
+    final name = autopilot.lastTemplateName;
+    final template = name == null
+        ? 'Summary ready'
+        : autopilot.lastTemplateAutoPicked
+        ? 'Summary ready ($name template, picked for you)'
+        : 'Summary ready ($name template)';
+    final n = autopilot.lastCommitmentCount;
+    final merged = autopilot.lastMergedCount;
+    final parts = <String>[
+      if (n > 0) '$n commitment${n == 1 ? '' : 's'} to review',
+      if (merged > 0) '$merged duplicate${merged == 1 ? '' : 's'} merged',
+    ];
+    return parts.isEmpty ? template : '$template · ${parts.join(', ')}';
+  }
+
+  /// Switches the main window to the Inbox page.
+  void _openInbox() {
+    _debugPage.value = _debugPage.value == 'inbox' ? 'commitments' : 'inbox';
   }
 
   void _syncMenuBar() {
@@ -1075,6 +1099,8 @@ class _MainAppState extends State<MainApp> {
                 unawaited(detection.dismiss());
               }
             }
+          } else if (action == 'review') {
+            _openInbox();
           } else if (action == 'notnow') {
             unawaited(detection.dismiss());
           } else {
@@ -1553,6 +1579,16 @@ class _MainAppState extends State<MainApp> {
       );
     }
     await _auditIfRequested(store, dir.path);
+    final dedupe = File('${dir.path}/VoiceWeave/merge_duplicates.txt');
+    if (await dedupe.exists()) {
+      await dedupe.delete();
+      final n = await MeetingAutopilot.mergeExistingDuplicates(store);
+      await board.load();
+      File('${dir.path}/VoiceWeave/import_vaani.log').writeAsStringSync(
+        'Merged $n duplicate commitments.\n',
+        mode: FileMode.append,
+      );
+    }
     final request = File('${dir.path}/VoiceWeave/import_vaani.txt');
     final log = File('${dir.path}/VoiceWeave/import_vaani.log');
     if (!await request.exists()) return;

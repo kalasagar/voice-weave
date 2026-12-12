@@ -13,6 +13,9 @@ import '../intelligence/meeting_intelligence.dart';
 import '../intelligence/meeting_prefs.dart';
 import '../../core_app/dev_flags.dart';
 import '../intelligence/summary_templates.dart';
+import '../intelligence/template_picker.dart';
+import '../commitments/commitment_dedupe.dart';
+import '../../core/evidence.dart';
 import '../meeting_transcription/meeting_transcription_controller.dart';
 import '../memory/memory_controller.dart';
 
@@ -62,6 +65,14 @@ class MeetingAutopilot extends ChangeNotifier {
 
   /// Commitments proposed by the last run, for the "ready" message.
   int lastCommitmentCount = 0;
+
+  /// Claims from the last run folded into an existing commitment instead of
+  /// creating a duplicate.
+  int lastMergedCount = 0;
+
+  /// Template used by the last summary and whether the model chose it.
+  String? lastTemplateName;
+  bool lastTemplateAutoPicked = false;
   ({String meetingId, String title, DateTime startedAt})? _last;
 
   AutopilotStatus get status => _status;
@@ -126,7 +137,7 @@ class MeetingAutopilot extends ChangeNotifier {
         AutopilotStage.summarizing,
         'Writing the summary with ${_settings.explainProvider}…',
       );
-      final template = _settings.template;
+      final template = await _chooseTemplate(meetingId);
       final summary = await _generate(
         (intelligence) => intelligence.summarize(
           meetingId,
@@ -182,6 +193,8 @@ class MeetingAutopilot extends ChangeNotifier {
   }) async {
     if (_running) return;
     _running = true;
+    lastTemplateName = template.name;
+    lastTemplateAutoPicked = false;
     try {
       if (newInstruction != null && newInstruction.trim().isNotEmpty) {
         await MeetingPrefs.addInstruction(meetingId, newInstruction.trim());
@@ -333,16 +346,27 @@ class MeetingAutopilot extends ChangeNotifier {
             if (c.label == 'action_items') c,
         ];
       }
-      final existing = <String>{};
+      // Every live commitment across meetings, so a repeat of an earlier
+      // meeting's task is merged rather than proposed again.
+      final known = <({String id, String text, int version})>[];
       try {
-        final page = await _store.meetingFollowUpImpact(meetingId, limit: 25);
-        existing.addAll(
-          page.items.map((i) => i.item.text.trim().toLowerCase()),
-        );
+        String? after;
+        do {
+          final page = await _store.listFollowUpItems(
+            FollowUpKind.commitment,
+            limit: 25,
+            afterId: after,
+          );
+          for (final i in page.items.where((i) => i.status != 'dropped')) {
+            known.add((id: i.id, text: i.text, version: i.version));
+          }
+          after = page.nextAfterId;
+        } while (after != null);
       } catch (_) {
         // Without the list, duplicates are possible but nothing is lost.
       }
       lastCommitmentCount = 0;
+      lastMergedCount = 0;
       if (DevFlags.enabled) {
         File('/tmp/vw-backfill.log').writeAsStringSync(
           'claims for $meetingId: ${claims.length}\n',
@@ -350,7 +374,22 @@ class MeetingAutopilot extends ChangeNotifier {
         );
       }
       for (final claim in claims.where((c) => c.sources.isNotEmpty)) {
-        if (!existing.add(claim.text.trim().toLowerCase())) continue;
+        final matchAt = known.indexWhere(
+          (k) => commitmentsMatch(k.text, claim.text),
+        );
+        if (matchAt >= 0) {
+          final hit = known[matchAt];
+          // The returned version is the item's current one, so chain it.
+          final version = await _attachSources(
+            hit.id,
+            hit.version,
+            claim.sources,
+            now,
+          );
+          known[matchAt] = (id: hit.id, text: hit.text, version: version);
+          lastMergedCount++;
+          continue;
+        }
         lastCommitmentCount++;
         final id = _newId();
         await _store.createFollowUpItem(
@@ -364,15 +403,8 @@ class MeetingAutopilot extends ChangeNotifier {
             updatedAt: now,
           ),
         );
-        var version = 0;
-        for (final source in claim.sources) {
-          version = await _store.addFollowUpItemSource(
-            itemId: id,
-            expectedVersion: version,
-            reference: source,
-            updatedAt: now,
-          );
-        }
+        final version = await _attachSources(id, 0, claim.sources, now);
+        known.add((id: id, text: claim.text, version: version));
       }
       if (!withDraft) return true;
       final draftId = _newId();
@@ -402,6 +434,146 @@ class MeetingAutopilot extends ChangeNotifier {
       return true;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Attaches [sources] one by one, threading the item version. A source that
+  /// can no longer be linked is skipped; the rest still attach.
+  Future<int> _attachSources(
+    String itemId,
+    int version,
+    Iterable<SourceReference> sources,
+    DateTime now,
+  ) async {
+    for (final source in sources) {
+      try {
+        version = await _store.addFollowUpItemSource(
+          itemId: itemId,
+          expectedVersion: version,
+          reference: source,
+          updatedAt: now,
+        );
+      } on StorageFailure {
+        continue;
+      }
+    }
+    return version;
+  }
+
+  /// Merges duplicate PROPOSED commitments across all meetings into the
+  /// oldest of each group: sources move to it and the duplicates are marked
+  /// 'dropped' (kept, not deleted). Returns how many were merged.
+  static Future<int> mergeExistingDuplicates(
+    EncryptedMeetingStore store,
+  ) async {
+    final proposed = <FollowUpItem>[];
+    String? after;
+    do {
+      final page = await store.listFollowUpItems(
+        FollowUpKind.commitment,
+        limit: 25,
+        afterId: after,
+      );
+      proposed.addAll(page.items.where((i) => i.status == 'proposed'));
+      after = page.nextAfterId;
+    } while (after != null);
+    proposed.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    final now = DateTime.now();
+    final gone = <String>{};
+    var merged = 0;
+    for (var i = 0; i < proposed.length; i++) {
+      final keeper = proposed[i];
+      if (gone.contains(keeper.id)) continue;
+      var keeperVersion = keeper.version;
+      for (var j = i + 1; j < proposed.length; j++) {
+        final dup = proposed[j];
+        if (gone.contains(dup.id) || !commitmentsMatch(keeper.text, dup.text)) {
+          continue;
+        }
+        try {
+          int? afterPos;
+          do {
+            final sources = await store.listFollowUpItemSources(
+              dup.id,
+              limit: 25,
+              afterPosition: afterPos,
+            );
+            for (final entry in sources.sources) {
+              final ref = entry.source.reference;
+              if (ref == null) continue;
+              try {
+                keeperVersion = await store.addFollowUpItemSource(
+                  itemId: keeper.id,
+                  expectedVersion: keeperVersion,
+                  reference: ref,
+                  updatedAt: now,
+                );
+              } on StorageFailure {
+                continue;
+              }
+            }
+            afterPos = sources.nextAfterPosition;
+          } while (afterPos != null);
+          await store.updateFollowUpItem(
+            id: dup.id,
+            expectedVersion: dup.version,
+            text: dup.text,
+            status: 'dropped',
+            owner: dup.owner,
+            dueAt: dup.dueAt,
+            updatedAt: now,
+          );
+          gone.add(dup.id);
+          merged++;
+        } on StorageFailure {
+          // Edited meanwhile; leave it for the next pass.
+        }
+      }
+    }
+    return merged;
+  }
+
+  /// A template the user chose for this meeting wins; otherwise the model
+  /// picks one from the transcript, falling back to the default. The pick is
+  /// saved so the Summary tab shows it.
+  Future<SummaryTemplate> _chooseTemplate(String meetingId) async {
+    final fallback = _settings.template;
+    lastTemplateAutoPicked = false;
+    lastTemplateName = fallback.name;
+    try {
+      final chosen = await MeetingPrefs.templateFor(meetingId);
+      if (chosen != null) {
+        final t = resolveTemplate(chosen, _settings.templates);
+        lastTemplateName = t.name;
+        return t;
+      }
+      final revision = await _store.readCurrentTranscript(meetingId);
+      if (revision == null || revision.segments.isEmpty) return fallback;
+      var transcript = revision.segments.map((s) => s.text).join(' ');
+      if (transcript.length > 6000) transcript = transcript.substring(0, 6000);
+      final healthy = await _memoryNormal();
+      final client = _settings.newClient(isMemoryHealthy: () => healthy);
+      String? id;
+      try {
+        id = await pickTemplateId(
+          client: client,
+          transcript: transcript,
+          templates: [..._settings.templates, ...builtInTemplates],
+          fallbackId: fallback.id,
+        );
+      } finally {
+        client.dispose();
+      }
+      if (id == null) return fallback;
+      final picked = resolveTemplate(id, _settings.templates);
+      await MeetingPrefs.setTemplate(meetingId, picked.id);
+      lastTemplateName = picked.name;
+      lastTemplateAutoPicked = true;
+      return picked;
+    } catch (_) {
+      // Picking is a convenience; the default template always works.
+      return fallback;
     }
   }
 

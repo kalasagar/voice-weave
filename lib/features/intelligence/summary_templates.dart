@@ -14,12 +14,16 @@ class SummaryTemplate {
     required this.instructions,
     this.builtIn = true,
     this.path,
+    this.description,
   });
 
   final String id;
   final String name;
   final String instructions;
   final bool builtIn;
+
+  /// One line saying which meetings this fits; used by the template picker.
+  final String? description;
 
   /// The markdown file this template is edited in, when it has one.
   final String? path;
@@ -53,6 +57,7 @@ const defaultTemplateId = 'general';
 const builtInTemplates = <SummaryTemplate>[
   SummaryTemplate(
     id: defaultTemplateId,
+    description: 'Anything that fits no other template.',
     name: 'General notes',
     instructions:
         'Produce the sections "in_brief" (one or two sentences), '
@@ -61,6 +66,7 @@ const builtInTemplates = <SummaryTemplate>[
   ),
   SummaryTemplate(
     id: 'problem',
+    description: 'Incident, outage, bug triage or problem investigation.',
     name: 'Problem / incident review',
     instructions:
         'Produce the sections "problem", "impact", "root_cause", '
@@ -69,6 +75,8 @@ const builtInTemplates = <SummaryTemplate>[
   ),
   SummaryTemplate(
     id: 'one_on_one',
+    description:
+        'Two people: manager/report check-in, career or feedback talk.',
     name: '1:1',
     instructions:
         'Produce the sections "topics", "feedback", "decisions" and '
@@ -76,6 +84,7 @@ const builtInTemplates = <SummaryTemplate>[
   ),
   SummaryTemplate(
     id: 'customer',
+    description: 'Call with a customer, partner or prospect: sales, discovery, demo, renewal.',
     name: 'Customer / partner call',
     instructions:
         'Produce the sections "needs_and_asks", "concerns", "decisions" and '
@@ -83,10 +92,47 @@ const builtInTemplates = <SummaryTemplate>[
   ),
   SummaryTemplate(
     id: 'design',
+    description: 'Technical or product design, architecture or RFC review.',
     name: 'Design review',
     instructions:
         'Produce the sections "proposal", "feedback", "open_questions", '
         '"decisions" and "action_items".',
+  ),
+  SummaryTemplate(
+    id: 'planning',
+    name: 'Planning / roadmap review',
+    description:
+        'Planning, roadmap, prioritisation, scope or launch readiness.',
+    instructions:
+        'Produce the sections "goals", "priorities_and_scope", "risks", '
+        '"decisions", "action_items" and "open_questions". Capture dates and '
+        'owners only when the transcript states them.',
+  ),
+  SummaryTemplate(
+    id: 'interview',
+    name: 'Interview / feedback',
+    description: 'Candidate interview, debrief or structured feedback session.',
+    instructions:
+        'Produce the sections "context", "strengths", "concerns", '
+        '"evidence" (specific examples given), "decisions" and '
+        '"action_items". Keep remarks factual and attributable.',
+  ),
+  SummaryTemplate(
+    id: 'workshop',
+    name: 'Workshop / training',
+    description:
+        'Workshop, training, demo or presentation with a main speaker.',
+    instructions:
+        'Produce the sections "topic", "key_learnings", "examples", '
+        '"questions_raised" and "action_items" (follow-ups for attendees).',
+  ),
+  SummaryTemplate(
+    id: 'standup',
+    name: 'Standup / status',
+    description: 'Short team standup or status sync: progress, blockers.',
+    instructions:
+        'Produce the sections "progress", "blockers", "decisions" and '
+        '"action_items". Group by person only when speakers are named.',
   ),
 ];
 

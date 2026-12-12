@@ -14,6 +14,7 @@ import '../ui_kit/ds.dart';
 import '../ui_kit/recording_terms.dart';
 import '../ui_kit/settings_body.dart';
 import '../ui_kit/toast_host.dart';
+import 'all_commitments_page.dart';
 import 'dictation_page.dart';
 import 'dictations_page.dart';
 import 'focus_page.dart';
@@ -284,6 +285,7 @@ class _StackAppState extends State<StackApp> {
               'Inbox',
               badge: s.board.count(Stage.review),
             ),
+            item('all', Icons.checklist, 'All'),
             item('meetings', Icons.groups_outlined, 'Meetings'),
             item('dictate', Icons.mic_none, 'Dictation'),
             item('vocab', Icons.menu_book_outlined, 'Vocabulary'),
@@ -321,6 +323,7 @@ class _StackAppState extends State<StackApp> {
   String get _title => switch (_page) {
     'focus' => 'Focus',
     'inbox' => 'Inbox',
+    'all' => 'All commitments',
     'mine' => 'Mine',
     'followup' => 'Follow up',
     'rejected' => 'Rejected',
@@ -561,6 +564,8 @@ class _StackAppState extends State<StackApp> {
           onOpenSource: _openSource,
           onReview: () => setState(() => _page = 'inbox'),
         );
+      case 'all':
+        return AllCommitmentsPage(services: s, onOpenSource: _openSource);
       case 'mine':
         return _listPage(Stage.mine);
       case 'followup':
