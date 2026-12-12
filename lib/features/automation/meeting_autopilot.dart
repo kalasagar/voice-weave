@@ -12,6 +12,7 @@ import '../intelligence/local_model_client.dart';
 import '../intelligence/meeting_intelligence.dart';
 import '../intelligence/meeting_prefs.dart';
 import '../../core_app/dev_flags.dart';
+import '../../core_app/telemetry.dart';
 import '../intelligence/summary_templates.dart';
 import '../intelligence/template_picker.dart';
 import '../commitments/commitment_dedupe.dart';
@@ -75,6 +76,9 @@ class MeetingAutopilot extends ChangeNotifier {
   bool lastTemplateAutoPicked = false;
   ({String meetingId, String title, DateTime startedAt})? _last;
 
+  /// The meeting the last run worked on, for notifications about it.
+  String? get lastMeetingId => _last?.meetingId;
+
   AutopilotStatus get status => _status;
 
   void _set(AutopilotStage stage, [String? message]) {
@@ -116,6 +120,9 @@ class MeetingAutopilot extends ChangeNotifier {
     _running = true;
     lastFailureRetryable = false;
     var ok = false;
+    final watch = Stopwatch()..start();
+    var stage = 'transcribe';
+    Object? failure;
     _last = (meetingId: meetingId, title: title, startedAt: startedAt);
     try {
       _set(AutopilotStage.transcribing, 'Transcribing the recording…');
@@ -125,28 +132,32 @@ class MeetingAutopilot extends ChangeNotifier {
         final why =
             transcription.message ?? 'The recording could not be transcribed.';
         lastFailureRetryable = looksLikeMemoryPressure(why);
+        failure = why;
         _set(AutopilotStage.error, why);
         return false;
       }
       await _openMeeting(meetingId, title, startedAt);
       if (!_settings.autoProcessMeetings) {
+        stage = 'transcribe_only';
         _set(AutopilotStage.done, 'Transcript ready.');
+        ok = true;
         return true;
       }
+      stage = 'summarize';
       _set(
         AutopilotStage.summarizing,
         'Writing the summary with ${_settings.explainProvider}…',
       );
       final template = await _chooseTemplate(meetingId);
-      final summary = await _generate(
-        (intelligence) => intelligence.summarize(
-          meetingId,
-          templateInstructions: template.instructions,
-        ),
+      final summary = await _summarize(
+        meetingId,
+        template,
+        template.instructions,
       );
       await _appendToNotes(meetingId, summary, template);
       title = await _autoTitle(meetingId, title);
       await _openMeeting(meetingId, title, startedAt);
+      stage = 'extract';
       _set(AutopilotStage.summarizing, 'Finding commitments…');
       final followUpOk = await _createFollowUps(
         meetingId,
@@ -162,22 +173,42 @@ class MeetingAutopilot extends ChangeNotifier {
             : 'Transcript and summary are ready. The follow-up draft failed; '
                   'open the meeting to retry.',
       );
+      stage = 'done';
       ok = true;
     } on LocalModelFailure catch (e) {
+      failure = e;
       lastFailureRetryable =
           e.kind == LocalModelFailureKind.memoryPressure ||
           looksLikeMemoryPressure(e.message);
       _set(AutopilotStage.error, 'The summary failed: ${e.message}');
     } on MeetingIntelligenceFailure catch (e) {
+      failure = e;
       lastFailureRetryable = looksLikeMemoryPressure(e.message);
       _set(AutopilotStage.error, 'The summary failed: ${e.message}');
     } on StorageFailure catch (e) {
+      failure = e;
       lastFailureRetryable = looksLikeMemoryPressure(e.message);
       _set(AutopilotStage.error, e.message);
-    } catch (_) {
+    } catch (e) {
+      failure = e;
       _set(AutopilotStage.error, 'Something went wrong after recording.');
     } finally {
       _running = false;
+      // Only failures are recorded: the stages that work are verified.
+      if (!ok) {
+        Telemetry.instance.event(
+          'pipeline.error',
+          outcome: Telemetry.outcomeFailed,
+          durationMs: watch.elapsedMilliseconds,
+          meetingId: meetingId,
+          labels: {
+            'stage': stage,
+            if (lastFailureRetryable) 'retryable': 'true',
+          },
+          error: failure,
+          errorCode: failure == null ? 'Unknown' : null,
+        );
+      }
     }
     return ok;
   }
@@ -207,12 +238,7 @@ class MeetingAutopilot extends ChangeNotifier {
                 'them and let the latest win where they conflict:\n'
                 '${[for (final (i, h) in history.indexed) '${i + 1}. $h'].join('\n')}';
       _set(AutopilotStage.summarizing, 'Writing "${template.name}"…');
-      final summary = await _generate(
-        (intelligence) => intelligence.summarize(
-          meetingId,
-          templateInstructions: instructions,
-        ),
-      );
+      final summary = await _summarize(meetingId, template, instructions);
       await _appendToNotes(meetingId, summary, template);
       await _createFollowUps(meetingId, title, summary, withDraft: false);
       await _openMeeting(meetingId, title, startedAt);
@@ -337,6 +363,13 @@ class MeetingAutopilot extends ChangeNotifier {
           (intelligence) => intelligence.extractCommitments(meetingId),
         )).claims;
       } catch (e) {
+        Telemetry.instance.event(
+          'pipeline.error',
+          outcome: Telemetry.outcomeFailed,
+          meetingId: meetingId,
+          labels: {'stage': 'extract', 'fallback': 'summary_action_items'},
+          error: e,
+        );
         if (DevFlags.enabled) {
           File('/tmp/vw-backfill.log')
               .writeAsStringSync('extract failed: $e\n', mode: FileMode.append);
@@ -432,7 +465,14 @@ class MeetingAutopilot extends ChangeNotifier {
         ),
       );
       return true;
-    } catch (_) {
+    } catch (e) {
+      Telemetry.instance.event(
+        'pipeline.error',
+        outcome: Telemetry.outcomeFailed,
+        meetingId: meetingId,
+        labels: {'stage': 'extract'},
+        error: e,
+      );
       return false;
     }
   }
@@ -583,6 +623,37 @@ class MeetingAutopilot extends ChangeNotifier {
     16,
     (_) => _random.nextInt(256),
   ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+
+  /// One summary pass, recorded as summary.generate (never its text).
+  Future<IntelligenceResult> _summarize(
+    String meetingId,
+    SummaryTemplate template,
+    String instructions,
+  ) async {
+    final watch = Stopwatch()..start();
+    final labels = <String, Object?>{
+      'provider': _settings.copilotUsable ? 'copilot' : 'local',
+      'template': template.id,
+      'template_choice': lastTemplateAutoPicked ? 'auto' : 'chosen',
+    };
+    try {
+      final result = await _generate(
+        (intelligence) =>
+            intelligence.summarize(meetingId, templateInstructions: instructions),
+      );
+      return result;
+    } catch (e) {
+      Telemetry.instance.event(
+        'pipeline.error',
+        outcome: Telemetry.outcomeFailed,
+        durationMs: watch.elapsedMilliseconds,
+        meetingId: meetingId,
+        labels: {...labels, 'stage': 'summarize'},
+        error: e,
+      );
+      rethrow;
+    }
+  }
 
   Future<T> _generate<T>(
     Future<T> Function(MeetingIntelligence) operation,

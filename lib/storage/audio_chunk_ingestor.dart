@@ -38,6 +38,9 @@ class AudioChunkIngestor {
 
   /// Receives each valid chunk's bytes as it arrives, before it is saved.
   final void Function(Uint8List bytes, int sequence, int startFrame)? onChunk;
+  /// The loudest sample seen in any chunk so far (0 to 1), for telling a
+  /// silent track from a quiet one. Sampled, not exhaustive.
+  double peakSeen = 0;
   bool _active = false;
   int _inFlight = 0;
   Completer<void>? _closing;
@@ -69,6 +72,7 @@ class AudioChunkIngestor {
       if (sample > peak) peak = sample;
     }
     target.value = peak.isNaN ? 0 : peak.clamp(0.0, 1.0);
+    if (target.value > peakSeen) peakSeen = target.value;
   }
 
   /// Stops new requests and waits for already-started writes to finish.

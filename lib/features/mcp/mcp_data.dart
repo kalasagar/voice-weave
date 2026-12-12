@@ -7,6 +7,7 @@ import '../../storage/encrypted_meeting_store.dart';
 import '../automation/meeting_autopilot.dart';
 import '../intelligence/ai_settings.dart';
 import '../meeting_capture/meeting_capture_controller.dart';
+import '../queue/processing_queue.dart';
 import 'mcp_views.dart';
 
 /// What the MCP tools reach in the running app. Getters, not values, because
@@ -19,6 +20,7 @@ class McpServices {
     required this.capture,
     required this.onChanged,
     required this.appVersion,
+    this.queue = _noQueue,
   });
 
   final EncryptedMeetingStore store;
@@ -29,6 +31,9 @@ class McpServices {
   /// Called after a tool changed data, so the app's boards reload.
   final Future<void> Function() onChanged;
   final Future<String?> Function() appVersion;
+  final ProcessingQueue? Function() queue;
+
+  static ProcessingQueue? _noQueue() => null;
 
   bool get enabled => settings()?.mcpEnabled ?? true;
 }
@@ -77,7 +82,11 @@ class McpSelection {
     required this.commitments,
     required this.meetings,
     DateTime? at,
-  }) : at = at ?? DateTime.now();
+  }) : at = at ?? DateTime.now(),
+       id = 'sel-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+
+  /// Opaque id so the activity log can link a launch to the call that read it.
+  final String id;
 
   final List<McpPickedCommitment> commitments;
   final List<McpPickedMeeting> meetings;

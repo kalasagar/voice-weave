@@ -1,3 +1,4 @@
+import '../../core_app/telemetry.dart';
 import '../intelligence/copilot_model_client.dart';
 import '../intelligence/local_model_client.dart';
 
@@ -22,15 +23,32 @@ class NudgeDrafter {
         : daysAgo == 1
         ? 'yesterday'
         : '$daysAgo days ago';
-    final result = await _client.chat(
-      systemPrompt:
-          'You write one short, friendly check-in message. Plain text only, '
-          'no greeting list, no markdown, no subject line.',
-      userPrompt:
-          'Write a ${shorter ? 'one-sentence' : 'two or three sentence'} '
-          'message to $person asking for an update on something they said '
-          '$when: "$commitment". Do not invent details.',
-    );
-    return result.content.trim();
+    final watch = Stopwatch()..start();
+    try {
+      final result = await _client.chat(
+        systemPrompt:
+            'You write one short, friendly check-in message. Plain text only, '
+            'no greeting list, no markdown, no subject line.',
+        userPrompt:
+            'Write a ${shorter ? 'one-sentence' : 'two or three sentence'} '
+            'message to $person asking for an update on something they said '
+            '$when: "$commitment". Do not invent details.',
+      );
+      Telemetry.instance.event(
+        'focus.nudge_draft',
+        durationMs: watch.elapsedMilliseconds,
+        labels: {'length': shorter ? 'short' : 'normal', 'source': 'ui'},
+      );
+      return result.content.trim();
+    } catch (e) {
+      Telemetry.instance.event(
+        'focus.nudge_draft',
+        outcome: Telemetry.outcomeFailed,
+        durationMs: watch.elapsedMilliseconds,
+        labels: {'length': shorter ? 'short' : 'normal', 'source': 'ui'},
+        error: e,
+      );
+      rethrow;
+    }
   }
 }

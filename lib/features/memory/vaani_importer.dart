@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../core/audio.dart';
+import '../../core_app/telemetry.dart';
 import '../../core/meeting.dart';
 import '../../storage/encrypted_meeting_store.dart';
 
@@ -41,6 +42,9 @@ class VaaniImporter {
 
   final EncryptedMeetingStore _store;
 
+  /// How far the current meeting got, for the activity log if it fails.
+  String _stage = 'read';
+
   /// Folders that look like one Vaani meeting under [root] (any depth).
   static List<Directory> findMeetings(Directory root) => [
     for (final e in root.listSync(recursive: true, followLinks: false))
@@ -63,8 +67,16 @@ class VaaniImporter {
         r.created ? imported++ : skipped++;
         if (r.audioAdded) audioAdded++;
         if (r.recent != null) recent.add(r.recent!);
-      } catch (_) {
+      } catch (e) {
         failed++;
+        // Which meeting failed and how far it got; never its content.
+        Telemetry.instance.event(
+          'vaani.import_item',
+          outcome: Telemetry.outcomeFailed,
+          meetingId: 'vaani-${dir.path.split('/').last}',
+          labels: {'stage': _stage},
+          error: e,
+        );
       }
       onProgress?.call(i + 1, folders.length);
     }
@@ -81,6 +93,7 @@ class VaaniImporter {
     Directory dir,
     DateTime since,
   ) async {
+    _stage = 'read';
     final name = dir.path.split('/').last;
     final id = 'vaani-$name';
     final meta = jsonDecode(
@@ -99,6 +112,7 @@ class VaaniImporter {
       return (created: false, audioAdded: false, recent: null);
     }
     var created = true;
+    _stage = 'create_meeting';
     try {
       await _store.createMeeting(
         id: id,
@@ -110,6 +124,7 @@ class VaaniImporter {
       created = false;
     }
     if (created) {
+      _stage = 'transcript';
       await _store.appendTranscriptRevision(
         meetingId: id,
         revisionId: '$id-rev1',
@@ -117,12 +132,14 @@ class VaaniImporter {
         createdAt: started,
         segments: segments,
       );
+      _stage = 'notes';
       final notes = await _notes(dir, started, '${meta['vaaniVersion'] ?? ''}');
       if (notes.isNotEmpty) {
         await _store.saveNotes(id, notes, expectedNotes: '');
       }
     }
     var audioAdded = false;
+    _stage = 'audio';
     if (isRecent && !await _hasAudio(id)) {
       audioAdded = await _importAudio(dir, id, started);
     }

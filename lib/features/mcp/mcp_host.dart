@@ -69,6 +69,9 @@ class McpHost {
   /// can report it. Context only: it never limits what the tools return.
   void setSelection(McpSelection selection) => _selection = selection;
 
+  /// Id of the current selection, for the activity log.
+  String? get selectionId => _selection?.id;
+
   /// Forget cached reads, e.g. after the app itself changed data.
   void invalidate() => _data?.invalidate();
 

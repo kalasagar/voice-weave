@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/audio.dart';
+import '../../core_app/telemetry.dart';
 import 'live_transcriber.dart';
 import '../../storage/audio_chunk_ingestor.dart';
 import '../../storage/encrypted_meeting_store.dart';
@@ -256,6 +257,40 @@ class MeetingCaptureController extends ChangeNotifier {
   /// native to start capture. A failure here never leaves half a meeting
   /// recording: any asset already created is sealed interrupted and its
   /// ingestor closed before the error is surfaced.
+  DateTime? _recordingSince;
+  final _trackStats = <String, ({int frames, int rate})>{};
+
+  /// Per-track capture health, never audio: frames written, the loudest
+  /// sample seen and the duration. A track that wrote frames but never rose
+  /// above silence is flagged, which is how a silent call-audio capture
+  /// shows up.
+  void _recordTrackHealth(
+    String? meetingId,
+    String? assetId,
+    String track,
+    double? peak,
+  ) {
+    final stats = assetId == null ? null : _trackStats[assetId];
+    if (stats == null || peak == null) return;
+    final silent = stats.frames > 0 && peak < 0.002;
+    Telemetry.instance.event(
+      'capture.track',
+      outcome: silent ? Telemetry.outcomeFailed : Telemetry.outcomeOk,
+      meetingId: meetingId,
+      durationMs: stats.rate > 0 ? stats.frames * 1000 ~/ stats.rate : null,
+      counts: {
+        'frames': stats.frames,
+        'peak_permille': (peak * 1000).round(),
+      },
+      labels: {
+        'track': track,
+        'silent_track': silent,
+        'source_app': _state.selectedSource?.name,
+      },
+      errorCode: silent ? 'silent_track' : null,
+    );
+  }
+
   Future<bool> start({required String meetingTitle}) async {
     if (_disposed) throw const StorageFailure('Meeting capture is closed.');
     if (_busy || _state.isActive) {
@@ -273,6 +308,7 @@ class MeetingCaptureController extends ChangeNotifier {
     }
     _busy = true;
     _emit(_state.copyWith(phase: MeetingCapturePhase.starting, message: null));
+    final startWatch = Stopwatch()..start();
     String? meetingId;
     String? sourceAssetId;
     String? micAssetId;
@@ -292,6 +328,23 @@ class MeetingCaptureController extends ChangeNotifier {
           prev != null &&
           prev.source == source.name &&
           startedAt.difference(prev.at) < _continueWindow;
+      Telemetry.instance.event(
+        'capture.rejoin_decision',
+        labels: {
+          'decision': _continuing ? 'continued' : 'new_meeting',
+          'reason': prev == null
+              ? 'no_previous_recording'
+              : prev.source != source.name
+              ? 'different_source'
+              : _continuing
+              ? 'same_source_within_window'
+              : 'outside_window',
+          'source_app': source.name,
+        },
+        counts: {
+          if (prev != null) 'gap_s': startedAt.difference(prev.at).inSeconds,
+        },
+      );
       if (_continuing) {
         meetingId = prev!.id;
       } else {
@@ -372,6 +425,17 @@ class MeetingCaptureController extends ChangeNotifier {
               'Meeting capture did not respond. Keep the assets for recovery.',
             ),
           );
+      _recordingSince = DateTime.now();
+      Telemetry.instance.event(
+        'record.start',
+        durationMs: startWatch.elapsedMilliseconds,
+        meetingId: meetingId,
+        labels: {
+          'source_app': source.name,
+          'mic': micAssetId != null,
+          'continued': _continuing,
+        },
+      );
       _emit(
         _state.copyWith(
           phase: MeetingCapturePhase.recording,
@@ -385,6 +449,14 @@ class MeetingCaptureController extends ChangeNotifier {
       );
       return true;
     } catch (e) {
+      Telemetry.instance.event(
+        'record.start',
+        outcome: Telemetry.outcomeFailed,
+        durationMs: startWatch.elapsedMilliseconds,
+        meetingId: meetingId,
+        labels: {'source_app': source.name},
+        error: e,
+      );
       await _rollbackFailedStart(
         sourceAssetId: sourceAssetId,
         micAssetId: micAssetId,
@@ -477,6 +549,9 @@ class MeetingCaptureController extends ChangeNotifier {
       final sourceLeg = raw?['source'] as Map<Object?, Object?>?;
       final micLeg = raw?['mic'] as Map<Object?, Object?>?;
       _lastSourceFrames = null;
+      _trackStats.clear();
+      final sourcePeak = _sourceIngestor?.peakSeen;
+      final micPeak = _micIngestor?.peakSeen;
       final sourceOk = await _finishStream(
         assetId: _state.sourceAssetId,
         ingestor: _sourceIngestor,
@@ -493,6 +568,24 @@ class MeetingCaptureController extends ChangeNotifier {
       micLevel.value = 0;
       final finished = sourceOk && micOk;
       final heardNothing = finished && _lastSourceFrames == 0;
+      final since = _recordingSince;
+      _recordingSince = null;
+      Telemetry.instance.event(
+        'record.stop',
+        outcome: finished ? Telemetry.outcomeOk : Telemetry.outcomeFailed,
+        durationMs: since == null
+            ? null
+            : DateTime.now().difference(since).inMilliseconds,
+        meetingId: stoppingMeetingId,
+        errorCode: finished ? null : 'audio_needs_recovery',
+      );
+      _recordTrackHealth(
+        stoppingMeetingId,
+        _state.sourceAssetId,
+        'source',
+        sourcePeak,
+      );
+      _recordTrackHealth(stoppingMeetingId, _state.micAssetId, 'mic', micPeak);
       if (finished &&
           !heardNothing &&
           stoppingMeetingId != null &&
@@ -522,6 +615,12 @@ class MeetingCaptureController extends ChangeNotifier {
       );
       return finished;
     } catch (e) {
+      Telemetry.instance.event(
+        'record.stop',
+        outcome: Telemetry.outcomeFailed,
+        meetingId: stoppingMeetingId,
+        error: e,
+      );
       _emit(
         _state.copyWith(
           phase: MeetingCapturePhase.error,
@@ -562,6 +661,10 @@ class MeetingCaptureController extends ChangeNotifier {
       return false;
     }
     if (assetId == _state.sourceAssetId) _lastSourceFrames = current.frameCount;
+    _trackStats[assetId] = (
+      frames: current.frameCount,
+      rate: current.format.sampleRateHz,
+    );
     if (current.registrationState != AudioRegistrationState.ready) return false;
     if (current.state == AudioAssetState.recording) {
       final complete = errorMessage == null && current.frameCount > 0;
@@ -733,6 +836,18 @@ class MeetingCaptureController extends ChangeNotifier {
   void _handleSourceEvent(Map<Object?, Object?>? event) {
     final rawState = event?['state'] as String?;
     final message = event?['message'] as String?;
+    if (rawState == 'interrupted' || rawState == 'failed') {
+      Telemetry.instance.event(
+        'record.interrupted',
+        outcome: rawState == 'failed'
+            ? Telemetry.outcomeFailed
+            : Telemetry.outcomeSkipped,
+        meetingId: _state.meetingId,
+        labels: {'state': rawState},
+        error: message,
+        errorCode: rawState,
+      );
+    }
     switch (rawState) {
       case 'interrupted':
         _emit(

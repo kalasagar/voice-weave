@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../core_app/app_services.dart';
 import '../core_app/debug_hooks.dart';
+import '../core_app/telemetry.dart';
 import '../core_app/toaster.dart';
 import '../features/intelligence/copilot_model_client.dart';
 import '../features/mcp/mcp_host.dart';
@@ -698,6 +699,7 @@ class _General extends StatelessWidget {
           ),
           _McpServerRow(st),
           const _McpRegistrationRow(),
+          const _ActivityLogRow(),
           _row(
             'Template',
             null,
@@ -1326,8 +1328,15 @@ class _McpRegistrationRowState extends State<_McpRegistrationRow> {
 
   Future<void> _run(bool add) async {
     final copilot = CopilotModelClient.findExecutable();
+    final action = add ? 'add' : 'remove';
     if (copilot == null) {
       Toaster.instance.show('The Copilot CLI is not installed.');
+      Telemetry.instance.event(
+        'copilot.mcp_register',
+        outcome: Telemetry.outcomeFailed,
+        labels: {'action': action},
+        errorCode: 'copilot_cli_missing',
+      );
       return;
     }
     setState(() => _busy = true);
@@ -1353,13 +1362,28 @@ class _McpRegistrationRowState extends State<_McpRegistrationRow> {
           reg.name,
         ],
       ]);
+      final out = '${result.stderr}${result.stdout}'.trim();
+      Telemetry.instance.event(
+        'copilot.mcp_register',
+        outcome: result.exitCode == 0
+            ? Telemetry.outcomeOk
+            : Telemetry.outcomeFailed,
+        labels: {'action': action, 'was': _registered?.name},
+        error: result.exitCode == 0 ? null : out,
+        errorCode: result.exitCode == 0 ? null : 'exit_${result.exitCode}',
+      );
       if (result.exitCode != 0) {
-        final out = '${result.stderr}${result.stdout}'.trim();
         Toaster.instance.show(
           out.isEmpty ? 'copilot mcp exited with ${result.exitCode}.' : out,
         );
       }
     } catch (e) {
+      Telemetry.instance.event(
+        'copilot.mcp_register',
+        outcome: Telemetry.outcomeFailed,
+        labels: {'action': action},
+        error: e,
+      );
       Toaster.instance.show('$e');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1415,6 +1439,35 @@ class _McpRegistrationRowState extends State<_McpRegistrationRow> {
       InkWell(
         onTap: _busy || label == null ? null : () => _run(add),
         child: Pill(label ?? '…'),
+      ),
+    );
+  }
+}
+
+/// Where the content-free activity log lives. No switch: it is local and
+/// holds no meeting content (docs/adr/003-local-telemetry.md).
+class _ActivityLogRow extends StatelessWidget {
+  const _ActivityLogRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final folder = Telemetry.dir.path.replaceFirst(
+      Platform.environment['HOME'] ?? '\u0000',
+      '~',
+    );
+    return _row(
+      'Activity log',
+      '$folder. Stays on this Mac. No meeting content.',
+      InkWell(
+        onTap: () async {
+          try {
+            await Telemetry.dir.create(recursive: true);
+            await Process.run('open', [Telemetry.dir.path]);
+          } catch (_) {
+            Toaster.instance.show('Could not open the folder.');
+          }
+        },
+        child: const Pill('Show in Finder'),
       ),
     );
   }

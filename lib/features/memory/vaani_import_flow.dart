@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../../core_app/commitments_board.dart';
+import '../../core_app/telemetry.dart';
 import '../../storage/encrypted_meeting_store.dart';
 import '../automation/meeting_autopilot.dart';
 import '../intelligence/ai_settings.dart';
@@ -19,11 +20,23 @@ Future<String> runVaaniImport({
   required String path,
   required void Function(String) onStatus,
 }) async {
-  final result = await VaaniImporter(store).importFrom(
-    Directory(path),
-    since: DateTime.now().subtract(const Duration(days: 7)),
-    onProgress: (done, total) => onStatus('Importing $done of $total…'),
-  );
+  final watch = Stopwatch()..start();
+  final VaaniImportResult result;
+  try {
+    result = await VaaniImporter(store).importFrom(
+      Directory(path),
+      since: DateTime.now().subtract(const Duration(days: 7)),
+      onProgress: (done, total) => onStatus('Importing $done of $total…'),
+    );
+  } catch (e) {
+    Telemetry.instance.event(
+      'vaani.import',
+      outcome: Telemetry.outcomeFailed,
+      durationMs: watch.elapsedMilliseconds,
+      error: e,
+    );
+    rethrow;
+  }
   await memory.refreshMeetings();
   final recent = [...result.recent]
     ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
@@ -40,6 +53,20 @@ Future<String> runVaaniImport({
   }
   await memory.refreshMeetings();
   await board.load();
+  Telemetry.instance.event(
+    'vaani.import',
+    outcome: result.failed > 0 && result.imported == 0
+        ? Telemetry.outcomeFailed
+        : Telemetry.outcomeOk,
+    durationMs: watch.elapsedMilliseconds,
+    counts: {
+      'imported': result.imported,
+      'skipped': result.skipped,
+      'failed': result.failed,
+      'with_audio': result.audioAdded,
+      'summarized': processed,
+    },
+  );
   if (result.imported + result.skipped + result.failed == 0) {
     return 'No Vaani meetings found in that folder.';
   }
@@ -65,6 +92,8 @@ Future<int> removeMeetingsOlderThan(
     if (before == null) break;
   }
   var removed = 0;
+  var failed = 0;
+  final watch = Stopwatch()..start();
   for (final id in old) {
     // Only meetings brought in from Vaani; recordings made here are kept.
     if (!id.startsWith('vaani-')) continue;
@@ -91,8 +120,17 @@ Future<int> removeMeetingsOlderThan(
       removed++;
     } catch (_) {
       // One stubborn meeting should not stop the rest.
+      failed++;
     }
   }
+  Telemetry.instance.event(
+    'vaani.cleanup',
+    outcome: failed > 0 && removed == 0
+        ? Telemetry.outcomeFailed
+        : Telemetry.outcomeOk,
+    durationMs: watch.elapsedMilliseconds,
+    counts: {'removed': removed, 'failed': failed, 'candidates': old.length},
+  );
   return removed;
 }
 

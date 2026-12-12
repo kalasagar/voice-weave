@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'telemetry.dart';
 import 'toaster.dart';
 
 import '../core/follow_up.dart';
 import '../features/commitments/copilot_session_launcher.dart';
+import '../features/mcp/mcp_host.dart';
 import '../storage/encrypted_meeting_store.dart';
 
 /// What the user has decided about a commitment.
@@ -103,6 +105,7 @@ class CommitmentsBoard extends ChangeNotifier {
   int count(Stage stage) => items.where((i) => i.stage == stage).length;
 
   Future<void> setStatus(FollowUpItem item, String status) async {
+    Object? failure;
     try {
       await _store.updateFollowUpItem(
         id: item.id,
@@ -113,11 +116,28 @@ class CommitmentsBoard extends ChangeNotifier {
         dueAt: item.dueAt,
         updatedAt: DateTime.now().toUtc(),
       );
-    } catch (_) {
+    } catch (e) {
+      failure = e;
       error = 'Could not update. Reloaded.';
     }
+    _recordStatus(status, 1, failure == null ? 0 : 1, failure);
     loading = false;
     await load();
+  }
+
+  /// Done is a Focus action not yet proven in use, so it is logged either
+  /// way; other status changes (Inbox keep and drop are verified) only when
+  /// they fail.
+  void _recordStatus(String status, int items, int failed, Object? error) {
+    if (failed == 0 && status != 'done') return;
+    Telemetry.instance.event(
+      'focus.done',
+      outcome: failed == 0 ? Telemetry.outcomeOk : Telemetry.outcomeFailed,
+      counts: {'items': items, 'failed': failed},
+      labels: {'to': status, 'source': 'ui'},
+      error: error,
+      errorCode: failed > 0 && error == null ? 'update_failed' : null,
+    );
   }
 
   /// Sets [status] and offers Undo, which puts each item back to the status
@@ -154,6 +174,7 @@ class CommitmentsBoard extends ChangeNotifier {
   /// Sets the same status on several items and reloads once, so "Accept all"
   /// costs one refresh instead of one per line.
   Future<void> setStatusMany(List<FollowUpItem> targets, String status) async {
+    var failed = 0;
     for (final item in targets) {
       try {
         await _store.updateFollowUpItem(
@@ -166,9 +187,11 @@ class CommitmentsBoard extends ChangeNotifier {
           updatedAt: DateTime.now().toUtc(),
         );
       } catch (_) {
+        failed++;
         error = 'Some items could not be updated. Reloaded.';
       }
     }
+    _recordStatus(status, targets.length, failed, null);
     loading = false;
     await load();
   }
@@ -210,6 +233,14 @@ class CommitmentsBoard extends ChangeNotifier {
             meetingStart: i.meeting.startedAt,
           ),
     ];
+    final watch = Stopwatch()..start();
+    final counts = {
+      'commitments': chosen.length,
+      'meetings': {
+        for (final c in chosen) c.meetingId,
+        for (final m in context.meetings) m.id,
+      }.length,
+    };
     try {
       final files = await openCopilotSession(
         _store,
@@ -218,10 +249,31 @@ class CommitmentsBoard extends ChangeNotifier {
       );
       selected.clear();
       notifyListeners();
+      Telemetry.instance.event(
+        'copilot.launch',
+        durationMs: watch.elapsedMilliseconds,
+        counts: counts,
+        labels: {'selection_id': McpHost.instance.selectionId},
+      );
       return (problem: null, files: files);
     } on CopilotLaunchFailure catch (e) {
+      Telemetry.instance.event(
+        'copilot.launch',
+        outcome: Telemetry.outcomeFailed,
+        durationMs: watch.elapsedMilliseconds,
+        counts: counts,
+        labels: {'selection_id': McpHost.instance.selectionId},
+        error: e,
+      );
       return (problem: e.message, files: 0);
-    } catch (_) {
+    } catch (e) {
+      Telemetry.instance.event(
+        'copilot.launch',
+        outcome: Telemetry.outcomeFailed,
+        durationMs: watch.elapsedMilliseconds,
+        counts: counts,
+        error: e,
+      );
       return (problem: 'The Copilot session could not be started.', files: 0);
     }
   }

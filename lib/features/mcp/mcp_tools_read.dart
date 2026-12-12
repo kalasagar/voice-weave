@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import '../../core/meeting.dart';
 import '../../core/follow_up.dart';
+import '../../core_app/telemetry.dart';
 import '../../storage/encrypted_meeting_store.dart';
 import '../meeting_capture/meeting_capture_controller.dart';
 import 'mcp_data.dart';
@@ -83,6 +84,8 @@ class McpReadTools {
     'ListTemplates',
     'ListVocabulary',
     'GetSelection',
+    'GetActivity',
+    'GetHealth',
   }.contains(name);
 
   Future<String> call(String name, Map<String, Object?> a) async {
@@ -104,6 +107,8 @@ class McpReadTools {
         'ListTemplates' => _templates(),
         'ListVocabulary' => await _vocabulary(a),
         'GetSelection' => await _selection(),
+        'GetActivity' => _activity(a),
+        'GetHealth' => await _health(),
         _ => throw McpToolError('Voice Weave has no read tool "$name".'),
       };
     } on StorageFailure catch (e) {
@@ -167,6 +172,449 @@ class McpReadTools {
       'cannot_do': mcpCannotDo,
       'data_as_of': isoLocal(snap.at),
     });
+  }
+
+
+  // -------------------------------------------------------------- activity
+
+  String _activity(Map<String, Object?> a) {
+    final since = parseWhen(a['since'], 'since');
+    final until = parseWhen(a['until'], 'until', end: true);
+    final outcome = a['outcome'] == null ? null : '${a['outcome']}';
+    const outcomes = {'ok', 'failed', 'skipped', 'started'};
+    if (outcome != null && !outcomes.contains(outcome)) {
+      throw McpToolError(
+        'outcome "$outcome" is not one of ok, failed, skipped or started.',
+      );
+    }
+    final fp = McpCursor.fingerprint(a);
+    final offset = McpCursor.decode(a['cursor'], fp);
+    final limit = pageLimit(a['limit']);
+    final page = Telemetry.read(
+      since: since,
+      until: until,
+      eventPrefix: a['event_prefix'] == null ? null : '${a['event_prefix']}',
+      outcome: outcome,
+      meetingId: a['meeting_id'] == null ? null : '${a['meeting_id']}',
+      limit: limit,
+      cursor: offset,
+    );
+    return objectJson({
+      'events': page.events,
+      'count': page.events.length,
+      'page_size': limit,
+      'next_cursor': page.nextCursor == null
+          ? null
+          : McpCursor.encode(page.nextCursor!, fp),
+      'order': 'newest first',
+      'retention_days': Telemetry.retentionDays,
+      'content_free': true,
+      'note': page.events.isEmpty
+          ? 'No events matched. The log only covers the retained days, and '
+                'only what the app itself recorded.'
+          : 'delivered means it reached Notification Center, not that it '
+                'was seen. skipped is not an error.',
+    });
+  }
+
+  // ---------------------------------------------------------------- health
+
+  // Only features not yet proven in use are instrumented; see ADR 003. A
+  // stage can be dropped here once it is verified.
+  static const _stages = <String, List<String>>{
+    'notifications': [
+      'notification.request',
+      'notification.delivered',
+      'notification.response',
+    ],
+    'toast': ['toast.shown', 'toast.dismissed'],
+    'detection': [
+      'detect.found',
+      'detect.accepted',
+      'detect.dismissed',
+      'detect.expired',
+      'detect.end_of_call',
+    ],
+    'capture': [
+      'record.start',
+      'record.stop',
+      'record.interrupted',
+      'capture.rejoin_decision',
+      'capture.track',
+    ],
+    'request_summary': ['mcp.request_summary', 'mcp.request_summary_done'],
+    'copilot_registration': ['copilot.mcp_register'],
+    'copilot_launch': ['copilot.launch', 'copilot.terminal_open'],
+    'vaani': ['vaani.import', 'vaani.import_item', 'vaani.cleanup'],
+    'focus_actions': ['focus.pin', 'focus.nudge_draft', 'focus.done'],
+    'queue': ['queue.hold', 'queue.job'],
+    'pipeline_errors': ['pipeline.error'],
+    'app': ['app.start', 'app.quit'],
+  };
+
+  // Rows that are signals rather than attempts: not counted as ok or failed.
+  static const _signals = {
+    'record.interrupted',
+    'capture.rejoin_decision',
+    'notification.response',
+    'toast.dismissed',
+    'detect.found',
+    'detect.end_of_call',
+    'app.quit',
+  };
+
+  /// Every event since [since], newest first, paged so one huge log cannot
+  /// stall the app.
+  List<Map<String, Object?>> _events(DateTime since, {String? prefix}) {
+    final out = <Map<String, Object?>>[];
+    var cursor = 0;
+    while (out.length < 40000) {
+      final page = Telemetry.read(
+        since: since,
+        eventPrefix: prefix,
+        limit: 2000,
+        cursor: cursor,
+      );
+      out.addAll(page.events);
+      if (page.nextCursor == null) break;
+      cursor = page.nextCursor!;
+    }
+    return out;
+  }
+
+  static Map<String, int> _tally(
+    Iterable<Map<String, Object?>> events,
+    DateTime since,
+  ) {
+    final t = {'ok': 0, 'failed': 0, 'skipped': 0, 'started': 0};
+    for (final e in events) {
+      final ts = DateTime.tryParse('${e['ts']}');
+      final o = '${e['outcome']}';
+      if (ts != null && !ts.isBefore(since) && t.containsKey(o)) {
+        t[o] = t[o]! + 1;
+      }
+    }
+    return t;
+  }
+
+  static Map<String, Object?> _slim(Map<String, Object?> e) => {
+    'ts': e['ts'],
+    'event': e['event'],
+    'outcome': e['outcome'],
+    if (e['meeting_id'] != null) 'meeting_id': e['meeting_id'],
+    if (e['labels'] != null) 'labels': e['labels'],
+    if (e['error_code'] != null) 'error_code': e['error_code'],
+    if (e['error_message'] != null) 'error_message': e['error_message'],
+  };
+
+  Future<String> _health() async {
+    final now = DateTime.now();
+    final day = now.subtract(const Duration(days: 1));
+    final week = now.subtract(const Duration(days: 7));
+    // The whole retained log, so "never fired" really means never.
+    final events = _events(
+      now.subtract(const Duration(days: Telemetry.retentionDays)),
+    );
+    final attention = <String>[];
+
+    final stages = <String, Object?>{};
+    for (final entry in _stages.entries) {
+      final mine = [
+        for (final e in events)
+          if (entry.value.contains(e['event'])) e,
+      ];
+      if (mine.isEmpty) {
+        stages[entry.key] = <String, Object?>{
+          'status': 'no data yet',
+          'last': null,
+        };
+        if (entry.key != 'pipeline_errors') {
+          attention.add(
+            'Stage "${entry.key}": no data yet. It has not fired since the '
+            'log began, so nothing is known about it.',
+          );
+        }
+        continue;
+      }
+      final counted = [
+        for (final e in mine)
+          if (!_signals.contains(e['event'])) e,
+      ];
+      stages[entry.key] = <String, Object?>{
+        'last': _slim(mine.first),
+        'last_24h': _tally(counted, day),
+        'last_7d': _tally(counted, week),
+      };
+      final lastAttempt = counted.isEmpty ? null : counted.first;
+      if (lastAttempt != null && lastAttempt['outcome'] == 'failed') {
+        attention.add(
+          'Stage "${entry.key}": the latest attempt failed '
+          '(${lastAttempt['error_code'] ?? 'no code'}) at '
+          '${lastAttempt['ts']}.',
+        );
+      }
+    }
+
+    // Notifications also report permission state, which can be known before
+    // any post.
+    stages['notifications'] = <String, Object?>{
+      ...(stages['notifications'] as Map<String, Object?>),
+      ..._notificationDetail(events, now, day, week, attention),
+    };
+
+    // Capture health: a track with frames and no sound.
+    final silent = [
+      for (final e in events)
+        if (e['event'] == 'capture.track' &&
+            (e['labels'] as Map?)?['silent_track'] == true &&
+            !DateTime.parse('${e['ts']}').isBefore(week))
+          e,
+    ];
+    final tracks = [
+      for (final e in events)
+        if (e['event'] == 'capture.track') e,
+    ];
+    if (silent.isNotEmpty) {
+      attention.add(
+        '${silent.length} recorded track(s) in the last 7 days had audio '
+        'frames but stayed silent (latest: ${(silent.first['labels'] as Map?)?['track']} '
+        'track, meeting ${silent.first['meeting_id']}). Call-audio capture '
+        'may not be hearing the call.',
+      );
+    }
+    (stages['capture'] as Map<String, Object?>)['tracks'] = {
+      'recorded_7d': _tally(tracks, week),
+      'silent_7d': silent.length,
+      'last_rejoin_decision': events
+          .where((e) => e['event'] == 'capture.rejoin_decision')
+          .map(_slim)
+          .firstOrNull,
+    };
+
+    // Launches and whether Copilot read the selection that came with them.
+    final reads = <String, String>{};
+    for (final e in events.reversed) {
+      if (e['event'] != 'mcp.selection_read') continue;
+      final id = '${(e['labels'] as Map?)?['selection_id']}';
+      reads.putIfAbsent(id, () => '${e['ts']}');
+    }
+    final launches = [
+      for (final e in events)
+        if (e['event'] == 'copilot.launch' && e['outcome'] == 'ok') e,
+    ].take(5).toList();
+    final launchRows = <Map<String, Object?>>[];
+    for (final l in launches) {
+      final id = '${(l['labels'] as Map?)?['selection_id']}';
+      final readAt = reads[id];
+      final launchedAt = DateTime.parse('${l['ts']}');
+      launchRows.add({
+        'ts': l['ts'],
+        'selection_id': id,
+        'status': readAt != null
+            ? 'launched, selection read by Copilot'
+            : 'launched, never read',
+        'read_at': ?readAt,
+      });
+      if (readAt == null &&
+          now.difference(launchedAt) > const Duration(minutes: 5) &&
+          l == launches.first) {
+        attention.add(
+          'The latest Copilot launch (${l['ts']}) was never followed by a '
+          'GetSelection call: the session may not have started, or the '
+          'VoiceWeave MCP server is not registered in Copilot.',
+        );
+      }
+    }
+    (stages['copilot_launch'] as Map<String, Object?>)['recent_launches'] =
+        launchRows;
+
+    final importFailures = [
+      for (final e in events)
+        if (e['event'] == 'vaani.import_item' &&
+            !DateTime.parse('${e['ts']}').isBefore(week))
+          e,
+    ];
+    if (importFailures.isNotEmpty) {
+      attention.add(
+        '${importFailures.length} Vaani meeting(s) failed part-way in the '
+        'last 7 days (latest: ${importFailures.first['meeting_id']}, at '
+        'stage ${(importFailures.first['labels'] as Map?)?['stage']}).',
+      );
+    }
+
+    // Live state.
+    final capture = s.capture();
+    final recording = capture?.state.phase == MeetingCapturePhase.recording;
+    final q = s.queue();
+    Map<String, Object?>? queue;
+    var memory = 'unknown';
+    if (q != null) {
+      try {
+        memory = await q.memoryNormal() ? 'normal' : 'elevated';
+      } catch (_) {
+        memory = 'unknown';
+      }
+      queue = {
+        'waiting': q.waiting.length,
+        'failed': q.failedJobs.length,
+        'running': q.current == null
+            ? null
+            : {'kind': q.current!.kind.name, 'id': q.current!.id},
+        'hold_reason': q.holdReason,
+        'failed_jobs': [
+          for (final j in q.failedJobs.take(10))
+            {
+              'kind': j.kind.name,
+              'id': j.id,
+              'stage': j.stage,
+              if (j.message != null) 'message': Telemetry.sanitize(j.message!),
+            },
+        ],
+      };
+      if (q.failedJobs.isNotEmpty) {
+        attention.add(
+          '${q.failedJobs.length} queued job(s) failed and wait for a retry '
+          'in the app.',
+        );
+      }
+      if (q.holdReason != null) {
+        attention.add('The queue is holding: ${q.holdReason}.');
+      }
+    }
+    if (memory == 'elevated') {
+      attention.add(
+        'Memory pressure is not normal, so transcription and summaries '
+        'wait.',
+      );
+    }
+
+    final starts = [
+      for (final e in events)
+        if (e['event'] == 'app.start') e,
+    ];
+    final failures = [
+      for (final e in events)
+        if (e['outcome'] == 'failed' &&
+            !DateTime.parse('${e['ts']}').isBefore(week))
+          _slim(e),
+    ].take(10).toList();
+
+    return objectJson({
+      'generated_at': isoLocal(now),
+      'app_version': await s.appVersion(),
+      'last_app_start': starts.isEmpty ? null : starts.first['ts'],
+      'recording_now': recording,
+      'memory_pressure': memory,
+      'stages': stages,
+      'recent_failures': failures,
+      'queue': queue ?? 'unavailable',
+      'attention': attention.isEmpty
+          ? ['Nothing needs action based on the log and live state.']
+          : attention,
+      'content_free': true,
+      'notes': [
+        'Only features not yet proven in use are logged, so a stage that '
+            'works and is verified (for example transcription, summaries, '
+            'commitment extraction) appears only through pipeline_errors '
+            'when it fails.',
+        '"no data yet" means the stage has never fired in the retained log; '
+            'it does not mean it is healthy.',
+        'skipped means not done on purpose or not applicable; it is not a '
+            'failure.',
+        'delivered means a notification reached Notification Center. macOS '
+            'does not say whether a banner was seen or held back by a Focus.',
+      ],
+    });
+  }
+
+  Map<String, Object?> _notificationDetail(
+    List<Map<String, Object?>> events,
+    DateTime now,
+    DateTime day,
+    DateTime week,
+    List<String> attention,
+  ) {
+    List<Map<String, Object?>> of(String name) => [
+      for (final e in events)
+        if (e['event'] == name) e,
+    ];
+    final auth = of('notification.authorization');
+    final request = of('notification.request');
+    final delivered = of('notification.delivered');
+    final presented = of('notification.presented');
+    final response = of('notification.response');
+    final inbox = of('notification.inbox_opened');
+    final authLabels = auth.isEmpty
+        ? null
+        : (auth.first['labels'] as Map?)?.cast<String, Object?>();
+    final posted24 = _tally(request, day)['ok']!;
+    final delivered24 = _tally(delivered, day)['ok']!;
+    final actions = <String, int>{};
+    for (final e in response) {
+      final ts = DateTime.tryParse('${e['ts']}');
+      if (ts == null || ts.isBefore(week)) continue;
+      final action = '${(e['labels'] as Map?)?['action']}';
+      actions[action] = (actions[action] ?? 0) + 1;
+    }
+    final status = authLabels?['status'];
+    if (status == 'denied') {
+      attention.add(
+        'Notifications are denied in System Settings > Notifications > '
+        'Voice Weave, so summary-ready and record prompts cannot reach the '
+        'user.',
+      );
+    } else if (status == 'notDetermined') {
+      attention.add('Notification permission has not been decided yet.');
+    } else if (authLabels != null &&
+        (authLabels['alertStyle'] == 'none' ||
+            authLabels['alertSetting'] == 'disabled')) {
+      attention.add(
+        'Notifications are allowed but banners are off (alert style none), '
+        'so they land in Notification Center without a banner.',
+      );
+    }
+    if (posted24 > 0 && delivered24 == 0) {
+      attention.add(
+        'Notifications: posted $posted24, delivered 0 in the last 24 h.',
+      );
+    } else if (posted24 > delivered24) {
+      attention.add(
+        'Notifications: posted $posted24, delivered $delivered24 in the last '
+        '24 h.',
+      );
+    }
+    final failed24 = _tally(request, day)['failed']!;
+    if (failed24 > 0) {
+      attention.add(
+        '$failed24 notification request(s) were refused by macOS in the last '
+        '24 h.',
+      );
+    }
+    return {
+      'authorization': authLabels == null
+          ? 'unknown (no authorization event logged yet)'
+          : {'as_of': auth.first['ts'], ...authLabels},
+      'last_post': request.isEmpty ? null : _slim(request.first),
+      'last_delivery': delivered.isEmpty ? null : _slim(delivered.first),
+      'last_response': response.isEmpty ? null : _slim(response.first),
+      'counts_24h': {
+        'posted': posted24,
+        'delivered': delivered24,
+        'presented': _tally(presented, day)['ok'],
+        'responses': _tally(response, day)['ok'],
+        'inbox_opened': _tally(inbox, day)['ok'],
+      },
+      'counts_7d': {
+        'posted': _tally(request, week)['ok'],
+        'delivered': _tally(delivered, week)['ok'],
+        'presented': _tally(presented, week)['ok'],
+        'responses_by_action': actions,
+        'inbox_opened': _tally(inbox, week)['ok'],
+      },
+      'limitation':
+          'delivered means it reached Notification Center; macOS does not '
+          'say whether a banner was seen or suppressed by a Focus.',
+    };
   }
 
   // -------------------------------------------------------------- meetings
@@ -1153,6 +1601,15 @@ class McpReadTools {
 
   Future<String> _selection() async {
     final sel = selection();
+    // Links a Copilot session to the launch that published this selection.
+    Telemetry.instance.event(
+      'mcp.selection_read',
+      labels: {'selection_id': sel?.id ?? 'none'},
+      counts: {
+        'commitments': sel?.commitments.length ?? 0,
+        'meetings': sel?.meetings.length ?? 0,
+      },
+    );
     if (sel == null) {
       return objectJson({
         'selected': false,

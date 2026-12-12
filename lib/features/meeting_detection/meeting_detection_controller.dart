@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../../core_app/telemetry.dart';
 import 'call_apps.dart';
 
 /// One running app native observed with meeting-shaped audio (CoreAudio
@@ -58,17 +59,80 @@ class MeetingDetectionController extends ChangeNotifier {
 
   /// Shows a macOS notification with a Review button. Best effort: when
   /// notifications are off nothing is shown.
-  Future<void> postSummaryNotification(String title, String body) async {
+  Future<void> postSummaryNotification(
+    String title,
+    String body, {
+    String? meetingId,
+  }) async {
     try {
       await _channel.invokeMethod<void>('postSummaryNotification', {
         'title': title,
         'body': body,
+        'meetingId': ?meetingId,
       });
-    } on PlatformException {
-      // The in-app message still shows.
+    } on PlatformException catch (e) {
+      // The in-app message still shows. Native records what it can; this
+      // covers the call itself failing.
+      Telemetry.instance.event(
+        'notification.request',
+        outcome: Telemetry.outcomeFailed,
+        meetingId: meetingId,
+        labels: {'category': 'summaryReady'},
+        error: e,
+        errorCode: 'channel_error',
+      );
     } on MissingPluginException {
       // Native side not ready.
+      Telemetry.instance.event(
+        'notification.request',
+        outcome: Telemetry.outcomeFailed,
+        meetingId: meetingId,
+        labels: {'category': 'summaryReady'},
+        errorCode: 'native_not_ready',
+      );
     }
+  }
+
+  /// Records the notification permission and display settings (no content),
+  /// for the activity log. Call at app start.
+  Future<void> recordNotificationAuthorization() async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, String>(
+        'notificationSettings',
+      );
+      Telemetry.instance.event(
+        'notification.authorization',
+        labels: {...?raw, 'context': 'app_start'},
+      );
+    } catch (e) {
+      Telemetry.instance.event(
+        'notification.authorization',
+        outcome: Telemetry.outcomeFailed,
+        labels: {'context': 'app_start'},
+        error: e,
+      );
+    }
+  }
+
+  /// Writes one event native sent about a notification. Native never sends
+  /// the title or body.
+  void _recordNativeNotification(Map<Object?, Object?>? m) {
+    if (m == null) return;
+    final labels = <String, Object?>{
+      for (final e in ((m['labels'] as Map?) ?? const {}).entries)
+        '${e.key}': e.value,
+    };
+    final seconds = m['seconds'];
+    final message = m['errorMessage'];
+    Telemetry.instance.event(
+      'notification.${m['event']}',
+      outcome: '${m['outcome'] ?? Telemetry.outcomeOk}',
+      meetingId: m['meetingId'] as String?,
+      labels: labels,
+      counts: seconds is int ? {'seconds_since_post': seconds} : null,
+      error: message is String ? message : null,
+      errorCode: m['errorCode'] as String?,
+    );
   }
 
   /// Emits the pid of a recorded call whose audio has stopped, so the
@@ -81,6 +145,11 @@ class MeetingDetectionController extends ChangeNotifier {
   void _expire() {
     _expiry?.cancel();
     if (_pending == null || _disposed) return;
+    Telemetry.instance.event(
+      'detect.expired',
+      outcome: Telemetry.outcomeSkipped,
+      labels: {'source_app': _pending!.name},
+    );
     _pending = null;
     notifyListeners();
   }
@@ -104,6 +173,10 @@ class MeetingDetectionController extends ChangeNotifier {
   void accept() {
     final meeting = _pending;
     if (meeting == null) return;
+    Telemetry.instance.event(
+      'detect.accepted',
+      labels: {'source_app': meeting.name, 'via': 'banner'},
+    );
     _pending = null;
     notifyListeners();
     _recordRequests.add(meeting);
@@ -114,6 +187,11 @@ class MeetingDetectionController extends ChangeNotifier {
   Future<void> dismiss() async {
     final meeting = _pending;
     if (meeting == null) return;
+    Telemetry.instance.event(
+      'detect.dismissed',
+      outcome: Telemetry.outcomeSkipped,
+      labels: {'source_app': meeting.name},
+    );
     _pending = null;
     notifyListeners();
     await _invokeRetrying('dismiss', meeting.pid);
@@ -169,11 +247,21 @@ class MeetingDetectionController extends ChangeNotifier {
         final cleared = (call.arguments as Map<Object?, Object?>?)?['pid'];
         if (cleared is int && _pending?.pid == cleared) _expire();
         return null;
+      case 'notificationEvent':
+        _recordNativeNotification(call.arguments as Map<Object?, Object?>?);
+        return null;
       case 'reviewRequested':
         if (!_disposed) _reviewRequests.add(null);
         return null;
       case 'meetingEnded':
-        final pid = (call.arguments as Map<Object?, Object?>?)?['pid'];
+        final args = call.arguments as Map<Object?, Object?>?;
+        final pid = args?['pid'];
+        final silence = args?['silenceSeconds'];
+        Telemetry.instance.event(
+          'detect.end_of_call',
+          labels: {'trigger': args?['reason']},
+          counts: {if (silence is int) 'silence_s': silence},
+        );
         if (pid is int && !_disposed) _endRequests.add(pid);
         return null;
       default:
@@ -189,6 +277,13 @@ class MeetingDetectionController extends ChangeNotifier {
   void _handleDetected(Map<Object?, Object?>? arguments) {
     final meeting = _parse(arguments);
     if (meeting == null || _disposed) return;
+    Telemetry.instance.event(
+      'detect.found',
+      labels: {
+        'source_app': meeting.name,
+        'mode': arguments?['auto'] == true ? 'auto' : 'ask',
+      },
+    );
     if (arguments?['auto'] == true) {
       // The app is set to Always: record without asking.
       _autoRequests.add(meeting);
@@ -206,6 +301,14 @@ class MeetingDetectionController extends ChangeNotifier {
     final meeting = _parse(arguments);
     if (meeting == null || _disposed) return;
     if (_pending?.pid == meeting.pid) _pending = null;
+    Telemetry.instance.event(
+      'detect.accepted',
+      labels: {
+        'source_app': meeting.name,
+        'via': 'notification',
+        'always': arguments?['always'] == true,
+      },
+    );
     notifyListeners();
     if (arguments?['always'] == true) _alwaysRequests.add(meeting);
     _recordRequests.add(meeting);

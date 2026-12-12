@@ -1,3 +1,4 @@
+import '../../core_app/telemetry.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -216,6 +217,14 @@ Future<int> openCopilotSession(
   );
   await Process.run('chmod', ['700', script.path]);
   final result = await Process.run('open', ['-a', 'Terminal', script.path]);
+  Telemetry.instance.event(
+    'copilot.terminal_open',
+    outcome: result.exitCode == 0
+        ? Telemetry.outcomeOk
+        : Telemetry.outcomeFailed,
+    labels: {'selection_id': host.selectionId},
+    errorCode: result.exitCode == 0 ? null : 'exit_${result.exitCode}',
+  );
   if (result.exitCode != 0) {
     throw const CopilotLaunchFailure('Terminal could not be opened.');
   }

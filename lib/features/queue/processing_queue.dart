@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../core_app/telemetry.dart';
+
 enum JobKind { meeting, dictation }
 
 enum JobResult {
@@ -269,6 +271,14 @@ class ProcessingQueue extends ChangeNotifier {
         final next = _jobs.where((j) => !j.failed).firstOrNull;
         if (next == null) break;
         if (!await memoryNormal()) {
+          if (holdReason == null) {
+            Telemetry.instance.event(
+              'queue.hold',
+              outcome: Telemetry.outcomeSkipped,
+              meetingId: next.kind == JobKind.meeting ? next.id : null,
+              labels: {'kind': next.kind.name, 'reason': 'memory_pressure'},
+            );
+          }
           holdReason = 'Waiting for memory to free up';
           notifyListeners();
           if (!await _sleepOrStop()) return;
@@ -277,8 +287,28 @@ class ProcessingQueue extends ChangeNotifier {
         holdReason = null;
         _current = next;
         notifyListeners();
+        final watch = Stopwatch()..start();
         final outcome = await runner(next);
         _current = null;
+        // Failures and holds only; a job that simply finishes is not logged.
+        if (outcome.result != JobResult.done) {
+          Telemetry.instance.event(
+            'queue.job',
+            outcome: outcome.result == JobResult.failed
+                ? Telemetry.outcomeFailed
+                : Telemetry.outcomeSkipped,
+            durationMs: watch.elapsedMilliseconds,
+            meetingId: next.kind == JobKind.meeting ? next.id : null,
+            labels: {
+              'kind': next.kind.name,
+              'stage': outcome.stage ?? next.stage,
+              if (outcome.result == JobResult.retryLater)
+                'reason': 'retry_later',
+            },
+            error: outcome.message,
+            errorCode: outcome.result.name,
+          );
+        }
         switch (outcome.result) {
           case JobResult.done:
             _jobs.remove(next);

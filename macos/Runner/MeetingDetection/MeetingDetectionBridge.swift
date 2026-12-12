@@ -4,6 +4,7 @@ import AVFoundation
 import CoreAudio
 import FlutterMacOS
 import Foundation
+import Intents
 import UserNotifications
 
 /// Detects "you look like you're in a call" moments for known meeting apps and
@@ -142,8 +143,15 @@ final class MeetingDetectionBridge: NSObject {
     case "postSummaryNotification":
       // "Summary ready" after a meeting, with a Review button that opens the Inbox.
       let args = call.arguments as? [String: String] ?? [:]
-      postSummaryNotification(title: args["title"] ?? "Summary ready", body: args["body"] ?? "")
+      postSummaryNotification(
+        title: args["title"] ?? "Summary ready", body: args["body"] ?? "", meetingId: args["meetingId"])
       reply(nil)
+    case "notificationSettings":
+      // Content-free snapshot for the activity log; never prompts.
+      UNUserNotificationCenter.current().getNotificationSettings { settings in
+        let snapshot = Self.describe(settings)
+        DispatchQueue.main.async { reply(snapshot) }
+      }
     case "notificationStatus":
       UNUserNotificationCenter.current().getNotificationSettings { settings in
         let name: String
@@ -229,9 +237,16 @@ final class MeetingDetectionBridge: NSObject {
     let gap = isBrowser ? Self.browserEndGap : Self.endGap
     let quit = app == nil || app?.isTerminated == true
     guard quit || now.timeIntervalSince(watchedLastRunning) >= gap else { return }
+    let watchedLastRunningBeforeClear = watchedLastRunning
     watchedPID = nil
     watchedBundleId = nil
-    channel?.invokeMethod("meetingEnded", arguments: ["pid": Int(pid)])
+    channel?.invokeMethod(
+      "meetingEnded",
+      arguments: [
+        "pid": Int(pid),
+        "reason": quit ? "app_quit" : "silence",
+        "silenceSeconds": Int(now.timeIntervalSince(watchedLastRunningBeforeClear)),
+      ])
   }
 
   private func poll() {
@@ -344,11 +359,11 @@ final class MeetingDetectionBridge: NSObject {
     let always = UNNotificationAction(identifier: Self.alwaysActionId, title: "Always", options: [.foreground])
     let notNow = UNNotificationAction(identifier: Self.notNowActionId, title: "Not now", options: [])
     let category = UNNotificationCategory(
-      identifier: Self.notificationCategoryId, actions: [record, always, notNow], intentIdentifiers: [], options: []
+      identifier: Self.notificationCategoryId, actions: [record, always, notNow], intentIdentifiers: [], options: [.customDismissAction]
     )
     let review = UNNotificationAction(identifier: Self.reviewActionId, title: "Review", options: [.foreground])
     let summary = UNNotificationCategory(
-      identifier: Self.summaryCategoryId, actions: [review], intentIdentifiers: [], options: []
+      identifier: Self.summaryCategoryId, actions: [review], intentIdentifiers: [], options: [.customDismissAction]
     )
     UNUserNotificationCenter.current().setNotificationCategories([category, summary])
     UNUserNotificationCenter.current().delegate = self
@@ -362,34 +377,125 @@ final class MeetingDetectionBridge: NSObject {
     }
   }
 
-  private func postSummaryNotification(title: String, body: String) {
-    let center = UNUserNotificationCenter.current()
-    center.getNotificationSettings { settings in
-      guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
-      let content = UNMutableNotificationContent()
-      content.title = title
-      content.body = body
-      content.categoryIdentifier = Self.summaryCategoryId
-      center.add(
-        UNNotificationRequest(
-          identifier: "voiceweave.summaryReady.\(UUID().uuidString)", content: content, trigger: nil),
-        withCompletionHandler: nil)
-    }
+  private func postSummaryNotification(title: String, body: String, meetingId: String?) {
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = body
+    content.categoryIdentifier = Self.summaryCategoryId
+    if let meetingId { content.userInfo = ["meetingId": meetingId] }
+    deliver(content, identifier: "voiceweave.summaryReady.\(UUID().uuidString)", meetingId: meetingId)
   }
 
   private func postNotification(pid: pid_t, name: String, bundleId: String) {
+    let content = UNMutableNotificationContent()
+    content.title = "Record this meeting?"
+    content.body = "\(name) is in a call."
+    content.categoryIdentifier = Self.notificationCategoryId
+    content.userInfo = ["pid": Int(pid), "name": name, "bundleId": bundleId]
+    deliver(content, identifier: "voiceweave.meetingdetect.\(pid)", meetingId: nil)
+  }
+
+  /// Posts [content] and records, without its text, whether it was
+  /// authorised, accepted by the system and later found in Notification
+  /// Center. macOS never says whether a banner was seen or held back by a
+  /// Focus, so "delivered" means only that it reached Notification Center.
+  private func deliver(_ content: UNMutableNotificationContent, identifier: String, meetingId: String?) {
     let center = UNUserNotificationCenter.current()
-    center.getNotificationSettings { settings in
-      guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
-      let content = UNMutableNotificationContent()
-      content.title = "Record this meeting?"
-      content.body = "\(name) is in a call."
-      content.categoryIdentifier = Self.notificationCategoryId
-      content.userInfo = ["pid": Int(pid), "name": name, "bundleId": bundleId]
-      let request = UNNotificationRequest(
-        identifier: "voiceweave.meetingdetect.\(pid)", content: content, trigger: nil
-      )
-      center.add(request, withCompletionHandler: nil)
+    let category = content.categoryIdentifier
+    center.getNotificationSettings { [weak self] settings in
+      var auth = Self.describe(settings)
+      auth["context"] = "before_post"
+      self?.emitNotification("authorization", outcome: "ok", labels: auth, category: category)
+      guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
+        self?.emitNotification(
+          "request", outcome: "skipped", labels: ["reason": "not_authorized"], category: category,
+          meetingId: meetingId)
+        return
+      }
+      let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+      center.add(request) { error in
+        if let error = error as NSError? {
+          self?.emitNotification(
+            "request", outcome: "failed", category: category, meetingId: meetingId,
+            errorCode: "\(error.domain)#\(error.code)", errorMessage: error.localizedDescription)
+          return
+        }
+        self?.emitNotification("request", outcome: "ok", category: category, meetingId: meetingId)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+          center.getDeliveredNotifications { delivered in
+            let present = delivered.contains { $0.request.identifier == identifier }
+            self?.emitNotification(
+              "delivered", outcome: present ? "ok" : "skipped",
+              labels: present ? [:] : ["reason": "not in delivered list"],
+              category: category, meetingId: meetingId)
+          }
+        }
+      }
+    }
+  }
+
+  // MARK: - Notification telemetry
+
+  private static func settingName(_ value: UNNotificationSetting) -> String {
+    switch value {
+    case .enabled: return "enabled"
+    case .disabled: return "disabled"
+    default: return "notSupported"
+    }
+  }
+
+  private static func describe(_ settings: UNNotificationSettings) -> [String: String] {
+    let status: String
+    switch settings.authorizationStatus {
+    case .authorized: status = "authorized"
+    case .provisional: status = "provisional"
+    case .denied: status = "denied"
+    default: status = "notDetermined"
+    }
+    let style: String
+    switch settings.alertStyle {
+    case .banner: style = "banner"
+    case .alert: style = "alert"
+    default: style = "none"
+    }
+    return [
+      "status": status,
+      "alertSetting": settingName(settings.alertSetting),
+      "notificationCenterSetting": settingName(settings.notificationCenterSetting),
+      "lockScreenSetting": settingName(settings.lockScreenSetting),
+      "soundSetting": settingName(settings.soundSetting),
+      "alertStyle": style,
+      "focus_state": focusState(),
+    ]
+  }
+
+  /// Reads the Focus state only when the user already granted that access;
+  /// it never asks. Otherwise it is "unknown".
+  private static func focusState() -> String {
+    let center = INFocusStatusCenter.default
+    guard center.authorizationStatus == .authorized else { return "unknown" }
+    switch center.focusStatus.isFocused {
+    case .some(true): return "on"
+    case .some(false): return "off"
+    case .none: return "unknown"
+    }
+  }
+
+  /// Sends one content-free notification event to Dart, which writes it to
+  /// the activity log. Never carries the title or body.
+  private func emitNotification(
+    _ event: String, outcome: String, labels: [String: String] = [:], category: String? = nil,
+    meetingId: String? = nil, seconds: Int? = nil, errorCode: String? = nil, errorMessage: String? = nil
+  ) {
+    var all = labels
+    if let category { all["category"] = category.replacingOccurrences(of: "voiceweave.", with: "") }
+    var payload: [String: Any] = ["event": event, "outcome": outcome, "labels": all]
+    if let meetingId { payload["meetingId"] = meetingId }
+    if let seconds { payload["seconds"] = seconds }
+    if let errorCode { payload["errorCode"] = errorCode }
+    if let errorMessage { payload["errorMessage"] = errorMessage }
+    DispatchQueue.main.async { [weak self] in
+      self?.channel?.invokeMethod("notificationEvent", arguments: payload)
     }
   }
 
@@ -411,6 +517,10 @@ extension MeetingDetectionBridge: UNUserNotificationCenterDelegate {
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
+    let content = notification.request.content
+    emitNotification(
+      "presented", outcome: "ok", category: content.categoryIdentifier,
+      meetingId: content.userInfo["meetingId"] as? String)
     completionHandler([.banner, .sound])
   }
 
@@ -420,7 +530,23 @@ extension MeetingDetectionBridge: UNUserNotificationCenterDelegate {
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
     defer { completionHandler() }
-    if response.notification.request.content.categoryIdentifier == Self.summaryCategoryId {
+    let content = response.notification.request.content
+    let action: String
+    switch response.actionIdentifier {
+    case UNNotificationDefaultActionIdentifier: action = "default"
+    case UNNotificationDismissActionIdentifier: action = "dismiss"
+    case Self.reviewActionId: action = "review"
+    case Self.recordActionId: action = "record"
+    case Self.alwaysActionId: action = "always"
+    case Self.notNowActionId: action = "not_now"
+    default: action = "other"
+    }
+    emitNotification(
+      "response", outcome: "ok", labels: ["action": action], category: content.categoryIdentifier,
+      meetingId: content.userInfo["meetingId"] as? String,
+      seconds: Int(Date().timeIntervalSince(response.notification.date)))
+    if content.categoryIdentifier == Self.summaryCategoryId {
+      guard response.actionIdentifier != UNNotificationDismissActionIdentifier else { return }
       DispatchQueue.main.async { [weak self] in self?.channel?.invokeMethod("reviewRequested", arguments: nil) }
       return
     }

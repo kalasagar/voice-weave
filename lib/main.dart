@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:async';
 import 'dart:typed_data';
-import 'dart:ui' show ImageByteFormat;
+import 'dart:ui' show AppExitResponse, ImageByteFormat;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -38,6 +38,7 @@ import 'presentation/presentation_state.dart';
 import 'presentation/voiceweave_shell.dart';
 import 'core_app/app_services.dart';
 import 'core_app/commitments_board.dart';
+import 'core_app/telemetry.dart';
 
 import 'package:path_provider/path_provider.dart';
 
@@ -194,10 +195,35 @@ class _MainAppState extends State<MainApp> {
     _loadModel();
     _syncDeveloper();
     unawaited(_openWorkspace());
+    unawaited(
+      McpHost.readAppVersion().then((v) => Telemetry.instance.start(version: v)),
+    );
+    _lifecycle = AppLifecycleListener(
+      onExitRequested: () async {
+        _recordQuit();
+        return AppExitResponse.exit;
+      },
+      onDetach: _recordQuit,
+    );
+  }
+
+  AppLifecycleListener? _lifecycle;
+  bool _quitRecorded = false;
+
+  void _recordQuit() {
+    if (_quitRecorded) return;
+    _quitRecorded = true;
+    Telemetry.instance.event(
+      'app.quit',
+      counts: {
+        'recording': _meetingCapture?.state.isActive == true ? 1 : 0,
+      },
+    );
   }
 
   @override
   void dispose() {
+    _lifecycle?.dispose();
     _semantics?.dispose();
     unawaited(_finishedSub?.cancel());
     unawaited(_recordRequestSub?.cancel());
@@ -932,8 +958,18 @@ class _MainAppState extends State<MainApp> {
       if (message.startsWith('"')) return;
       final line = _autopilotSummaryLine(autopilot);
       _menuBar?.toast(line);
+      // The floater cannot tell Dart when its toast fades, so only "shown".
+      Telemetry.instance.event(
+        'toast.shown',
+        meetingId: autopilot.lastMeetingId,
+        labels: {'surface': 'menubar', 'kind': 'summary_ready'},
+      );
       unawaited(
-        _detection?.postSummaryNotification('Voice Weave', line) ??
+        _detection?.postSummaryNotification(
+              'Voice Weave',
+              line,
+              meetingId: autopilot.lastMeetingId,
+            ) ??
             Future.value(),
       );
     } else if (stage == AutopilotStage.error) {
@@ -1076,6 +1112,7 @@ class _MainAppState extends State<MainApp> {
           capture: () => _meetingCapture,
           onChanged: () async => _commitmentsBoard?.load(),
           appVersion: McpHost.readAppVersion,
+          queue: () => _queue,
         ),
       );
       unawaited(McpHost.instance.start());
@@ -1152,7 +1189,14 @@ class _MainAppState extends State<MainApp> {
         applyFloaterSetting();
         _meetingCapture!.addListener(_syncMenuBar);
         detection.addListener(_syncMenuBar);
-        _reviewSub = detection.reviewRequests.listen((_) => _openInbox());
+        _reviewSub = detection.reviewRequests.listen((_) {
+          _openInbox();
+          Telemetry.instance.event(
+            'notification.inbox_opened',
+            labels: {'via': 'review_action'},
+          );
+        });
+        unawaited(detection.recordNotificationAuthorization());
         _endRequestSub = detection.endRequests.listen((_) {
           final capture = _meetingCapture;
           if (capture != null &&

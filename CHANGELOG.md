@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.0
+
+### Added
+- A local, content-free activity log (`~/Library/Logs/VoiceWeave/activity-YYYY-MM-DD.jsonl`) that records what the app did and whether it worked. It never holds meeting text, names, quotes or audio, never leaves the Mac, and files older than 60 days are deleted at start. Rule: it covers features not yet proven in use. Verified features (MCP read and write calls, local transcription, summaries, template pick, de-duplication, commitment extraction, Inbox keep and drop, Focus rendering) are not logged except when they fail, and a stage's instrumentation can be removed once it is verified. Logged now: notifications and the toast, call detection, live capture (including per-track frames, loudest sample and a silent-track flag, and the rejoin decision), `RequestSummary`, Add to Copilot and Remove, the Copilot launch from Focus linked to the `GetSelection` call that follows it, Vaani import and cleanup, nudge drafts, Today pins and Done, queue holds and failures, app start and quit, and pipeline failures.
+- Notification telemetry from the native layer: permission and display settings, whether macOS accepted each notification, whether it reached Notification Center, whether it was presented, and what you did with it. macOS does not say whether a banner was seen, so "delivered" means it reached Notification Center.
+- Two MCP tools, `GetActivity` and `GetHealth`, so an agent can read what happened and what needs attention; a stage that never fired reads "no data yet", not healthy. The server now offers 22 tools.
+- Settings shows the activity log folder with Show in Finder.
+- `docs/adr/003-local-telemetry.md`.
+
 ## 2.4.1
 
 ### Changed

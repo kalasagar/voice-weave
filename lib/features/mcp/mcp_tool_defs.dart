@@ -11,7 +11,7 @@
 
 const mcpServerName = 'VoiceWeave';
 const mcpServerTitle = 'Voice Weave';
-const mcpServerVersion = '2.0.0';
+const mcpServerVersion = '2.1.0';
 
 const mcpInstructions =
     'Voice Weave is the user\'s local meeting memory: meetings, summaries, '
@@ -451,6 +451,70 @@ const mcpTools = <McpToolDef>[
       },
     },
     required: ['meeting_id'],
+  ),
+  McpToolDef(
+    'GetActivity',
+    'The app\'s own activity log: one event per action Voice Weave took '
+        '(detection, recording and capture health, notifications, the toast, '
+        'RequestSummary, Copilot registration and launches, imports, '
+        'Focus actions, queue holds and failures, pipeline failures, app '
+        'start and quit) and whether it worked. Features already proven '
+        'in use are not logged except when they fail. '
+        'Newest first. Each event has ts, event, outcome, and where '
+        'relevant duration_ms, meeting_id, counts (numbers), labels '
+        '(choices such as template id, provider, model id, source app) and '
+        'a short error_code and error_message. outcome is ok, failed, '
+        'skipped or started. skipped means the app deliberately did not do '
+        'it or it did not apply (for example a prompt that expired, a '
+        'notification not delivered, a queue hold); it is not an error. '
+        'The log never contains meeting content: no transcript, summary, '
+        'commitment or note text, quotes, dictation text, people\'s names '
+        'or audio. It stays on this Mac. It records what the app did, not '
+        'what the user saw: macOS does not say whether a notification '
+        'banner was seen, and notification.delivered means only that it '
+        'reached Notification Center. Events from the app\'s native layer '
+        'other than notifications are not logged. Retention and page sizes '
+        'are in the response.',
+    properties: {
+      'since': _since,
+      'until': _until,
+      'event_prefix': {
+        'type': 'string',
+        'description':
+            'Only events whose name starts with this, e.g. "notification." '
+            'or "summary".',
+      },
+      'outcome': {
+        'type': 'string',
+        'enum': ['ok', 'failed', 'skipped', 'started'],
+      },
+      'meeting_id': _meetingId,
+      'limit': _limit,
+      'cursor': _cursor,
+    },
+  ),
+  McpToolDef(
+    'GetHealth',
+    'Did the required actions happen, and did each work? A rollup built '
+        'from the activity log and the live app, for the features not yet '
+        'proven in use: notifications (permission, posts, deliveries, what '
+        'the user did), the in-app toast, call detection, recording '
+        '(including per-track frame counts and a silent-track flag), '
+        'RequestSummary, adding or removing the server in Copilot, Copilot '
+        'launches and whether the session read its selection, Vaani '
+        'imports, Focus actions, the processing queue, app start and quit, '
+        'and failures in the post-meeting pipeline. Per stage: the last '
+        'event with its outcome and counts of ok, failed and skipped over '
+        'the last 24 hours and 7 days. A stage that has never fired says '
+        '"no data yet", which is not the same as healthy. Also the recent '
+        'failures with error_code and message, the queue (waiting, failed, '
+        'hold reason), whether a recording is running, memory pressure, and '
+        'a plain-language attention list. Verified features are not logged '
+        'except when they fail. delivered means a notification reached '
+        'Notification Center, not that it was seen, because macOS does not '
+        'say so. skipped means not done on purpose or not applicable, and '
+        'is not a failure. Never contains meeting content: ids, counts, '
+        'labels and error codes only, no titles.',
   ),
 ];
 

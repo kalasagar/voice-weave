@@ -4,6 +4,7 @@ import 'dart:math';
 import '../../core/evidence.dart';
 import '../../core/follow_up.dart';
 import '../../core/meeting.dart';
+import '../../core_app/telemetry.dart';
 import '../../storage/encrypted_meeting_store.dart';
 import 'mcp_data.dart';
 import 'mcp_views.dart';
@@ -40,7 +41,7 @@ class McpWriteTools {
         'ProposeCommitment' => await _propose(a),
         'SetCommitmentStatus' => await _setStatus(a),
         'AddNote' => await _addNote(a),
-        'RequestSummary' => await _requestSummary(a),
+        'RequestSummary' => await _requestSummaryLogged(a),
         _ => throw McpToolError('Voice Weave has no write tool "$name".'),
       };
     } on StorageFailure catch (e) {
@@ -300,6 +301,53 @@ class McpWriteTools {
     });
   }
 
+  /// RequestSummary is not yet proven in use, so its outcome is recorded.
+  /// Refusals keep a code only: their text can quote a meeting title.
+  Future<String> _requestSummaryLogged(Map<String, Object?> a) async {
+    final watch = Stopwatch()..start();
+    final id = a['meeting_id'] is String ? a['meeting_id'] as String : null;
+    try {
+      final result = await _requestSummary(a);
+      Telemetry.instance.event(
+        'mcp.request_summary',
+        outcome: Telemetry.outcomeStarted,
+        durationMs: watch.elapsedMilliseconds,
+        meetingId: id,
+        labels: {'template': '${a['template_id'] ?? 'default'}'},
+      );
+      return result;
+    } on McpToolError catch (e) {
+      final m = e.message;
+      Telemetry.instance.event(
+        'mcp.request_summary',
+        outcome: Telemetry.outcomeFailed,
+        durationMs: watch.elapsedMilliseconds,
+        meetingId: id,
+        errorCode: m.contains('already running')
+            ? 'busy'
+            : m.contains('no transcript')
+            ? 'no_transcript'
+            : m.startsWith('No template')
+            ? 'unknown_template'
+            : m.contains('still starting')
+            ? 'app_starting'
+            : m.startsWith('No meeting') || m.startsWith('meeting_id')
+            ? 'bad_meeting_id'
+            : 'refused',
+      );
+      rethrow;
+    } catch (e) {
+      Telemetry.instance.event(
+        'mcp.request_summary',
+        outcome: Telemetry.outcomeFailed,
+        durationMs: watch.elapsedMilliseconds,
+        meetingId: id,
+        error: e,
+      );
+      rethrow;
+    }
+  }
+
   Future<String> _requestSummary(Map<String, Object?> a) async {
     final m = await d.meeting(a['meeting_id']);
     final autopilot = s.autopilot();
@@ -343,6 +391,14 @@ class McpWriteTools {
             template: template,
           )
           .whenComplete(() async {
+            final failed = autopilot.status.stage.name == 'error';
+            Telemetry.instance.event(
+              'mcp.request_summary_done',
+              outcome: failed ? Telemetry.outcomeFailed : Telemetry.outcomeOk,
+              meetingId: m.id,
+              error: failed ? autopilot.status.message : null,
+              errorCode: failed ? 'summary_failed' : null,
+            );
             d.invalidate();
             await s.onChanged();
           }),

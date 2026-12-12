@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/audio.dart';
 import '../../core/meeting.dart';
+import '../../core_app/telemetry.dart';
 import '../../dictation/saved_audio_transcriber.dart';
 import '../../storage/encrypted_meeting_store.dart';
 import '../meeting_capture/live_transcriber.dart';
@@ -132,9 +133,14 @@ class MeetingTranscriptionController extends ChangeNotifier {
   /// writes a new revision (pending review if a current one already
   /// exists), rather than leaving any half-written state.
   Future<void> transcribeMeeting(String meetingId) async {
-    if (_running) return;
+    if (_running) {
+      return;
+    }
     _running = true;
     _cancelRequested = false;
+    final watch = Stopwatch()..start();
+    var assetCount = 0;
+    var assetsOk = 0;
     final live = precomputed;
     precomputed = const {};
     _set(
@@ -146,6 +152,7 @@ class MeetingTranscriptionController extends ChangeNotifier {
     );
     try {
       final assets = await _listFinalizedAssets(meetingId);
+      assetCount = assets.length;
       if (assets.isEmpty) {
         _set(
           const MeetingTranscriptionState(
@@ -280,6 +287,7 @@ class MeetingTranscriptionController extends ChangeNotifier {
             item.speakers = await _diarize(asset);
           }
           collected.add(item);
+          assetsOk++;
           updateCurrent(
             (p) => p.copyWith(state: AssetTranscriptionState.done, progress: 1),
           );
@@ -372,6 +380,19 @@ class MeetingTranscriptionController extends ChangeNotifier {
       );
     } finally {
       _running = false;
+      // Only a failed run is recorded: local transcription is verified.
+      if (_state.phase != MeetingTranscriptionPhase.done) {
+        Telemetry.instance.event(
+          'pipeline.error',
+          outcome: Telemetry.outcomeFailed,
+          durationMs: watch.elapsedMilliseconds,
+          meetingId: meetingId,
+          counts: {'assets': assetCount, 'assets_ok': assetsOk},
+          labels: {'stage': 'transcribe', 'engine': _modelId},
+          error: _state.message,
+          errorCode: 'transcribe_failed',
+        );
+      }
     }
   }
 
